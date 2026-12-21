@@ -1,0 +1,8 @@
+node_modules
+# Keep environment variables out of version control
+.env
+/src/generated/prisma
+
+# 本地 SQLite 数据文件
+*.db
+*.db-journal

@@ -1,2 +1,7 @@
 packages:
   - apps/*
+
+# pnpm 10 默认阻止依赖执行安装脚本，这两个包需要编译/准备原生二进制
+onlyBuiltDependencies:
+  - better-sqlite3
+  - esbuild

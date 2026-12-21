@@ -23,7 +23,7 @@ export class AuthService {
   ) {}
 
   async login(dto: LoginDto): Promise<LoginResult> {
-    const user = this.usersService.findByUsername(dto.username);
+    const user = await this.usersService.findByUsername(dto.username);
     if (!user || !bcrypt.compareSync(dto.password, user.passwordHash)) {
       throw new UnauthorizedException('用户名或密码错误');
     }
@@ -38,8 +38,8 @@ export class AuthService {
     };
   }
 
-  getProfile(userId: number): PublicUser {
-    const user = this.usersService.findById(userId);
+  async getProfile(userId: number): Promise<PublicUser> {
+    const user = await this.usersService.findById(userId);
     if (!user) {
       throw new NotFoundException('用户不存在');
     }

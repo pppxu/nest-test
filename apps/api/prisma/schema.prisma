@@ -1,0 +1,22 @@
+// Prisma schema：数据库结构的唯一来源，改完跑 `pnpm --filter api db:migrate`
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  // 后端编译为 CommonJS，生成 CJS 格式客户端
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "sqlite"
+  // 连接串在 prisma7.config.ts / 运行时适配器中读取 DATABASE_URL
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  name         String
+  role         String   @default("viewer")
+  passwordHash String
+  createdAt    DateTime @default(now())
+}

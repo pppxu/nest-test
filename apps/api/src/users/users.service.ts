@@ -1,45 +1,22 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
-  BadRequestException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import type { User as UserRow } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { PublicUser, User, UserRole } from './user.model';
 
 @Injectable()
 export class UsersService {
-  private users: User[] = [];
-  private nextId = 1;
+  constructor(private readonly prisma: PrismaService) {}
 
-  constructor() {
-    this.seed('admin', '管理员', 'admin123', 'admin');
-    this.seed('editor', '编辑小张', 'demo123', 'editor');
-    this.seed('viewer', '访客小李', 'demo123', 'viewer');
-  }
-
-  private seed(username: string, name: string, password: string, role: UserRole) {
-    this.users.push({
-      id: this.nextId++,
-      username,
-      name,
-      role,
-      passwordHash: bcrypt.hashSync(password, 10),
-      createdAt: new Date().toISOString(),
-    });
-  }
-
-  findAll(): PublicUser[] {
-    return this.users.map((user) => this.toPublic(user));
-  }
-
-  findByUsername(username: string): User | undefined {
-    return this.users.find((user) => user.username === username);
-  }
-
-  findById(id: number): User | undefined {
-    return this.users.find((user) => user.id === id);
+  // SQLite 没有枚举类型，role 在库里是 string，这里收口为 UserRole
+  private fromRow(row: UserRow): User {
+    return { ...row, role: row.role as UserRole };
   }
 
   toPublic(user: User): PublicUser {
@@ -47,30 +24,44 @@ export class UsersService {
     return rest;
   }
 
-  create(dto: CreateUserDto): PublicUser {
-    if (this.findByUsername(dto.username)) {
-      throw new ConflictException('用户名已存在');
-    }
-    const user: User = {
-      id: this.nextId++,
-      username: dto.username,
-      name: dto.name,
-      role: dto.role ?? 'viewer',
-      passwordHash: bcrypt.hashSync(dto.password, 10),
-      createdAt: new Date().toISOString(),
-    };
-    this.users.push(user);
-    return this.toPublic(user);
+  async findAll(): Promise<PublicUser[]> {
+    const users = await this.prisma.user.findMany({ orderBy: { id: 'asc' } });
+    return users.map((user) => this.toPublic(this.fromRow(user)));
   }
 
-  remove(id: number): void {
-    const index = this.users.findIndex((user) => user.id === id);
-    if (index === -1) {
+  async findByUsername(username: string): Promise<User | null> {
+    const user = await this.prisma.user.findUnique({ where: { username } });
+    return user ? this.fromRow(user) : null;
+  }
+
+  async findById(id: number): Promise<User | null> {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    return user ? this.fromRow(user) : null;
+  }
+
+  async create(dto: CreateUserDto): Promise<PublicUser> {
+    if (await this.findByUsername(dto.username)) {
+      throw new ConflictException('用户名已存在');
+    }
+    const user = await this.prisma.user.create({
+      data: {
+        username: dto.username,
+        name: dto.name,
+        role: dto.role ?? 'viewer',
+        passwordHash: bcrypt.hashSync(dto.password, 10),
+      },
+    });
+    return this.toPublic(this.fromRow(user));
+  }
+
+  async remove(id: number): Promise<void> {
+    const user = await this.findById(id);
+    if (!user) {
       throw new NotFoundException('用户不存在');
     }
-    if (this.users[index].username === 'admin') {
+    if (user.username === 'admin') {
       throw new BadRequestException('内置管理员不可删除');
     }
-    this.users.splice(index, 1);
+    await this.prisma.user.delete({ where: { id } });
   }
 }
