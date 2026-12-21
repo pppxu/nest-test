@@ -8,9 +8,16 @@ export interface User {
   createdAt: string;
 }
 
+// 登录接口不再返回 token，登录态由后端写入 HttpOnly Cookie
 export interface LoginResult {
-  accessToken: string;
   user: User;
+}
+
+export interface PaginatedUsers {
+  items: User[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface Health {

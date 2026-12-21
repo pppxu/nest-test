@@ -1,4 +1,19 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { Response } from 'express';
+import {
+  AUTH_COOKIE_MAX_AGE_MS,
+  AUTH_COOKIE_NAME,
+} from './auth.constants';
 import { AuthService } from './auth.service';
 import { AuthenticatedRequest, JwtAuthGuard } from './jwt-auth.guard';
 import { LoginDto } from './login.dto';
@@ -8,8 +23,27 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('login')
-  login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  @HttpCode(HttpStatus.OK)
+  async login(
+    @Body() dto: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { accessToken, user } = await this.authService.login(dto);
+    res.cookie(AUTH_COOKIE_NAME, accessToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: AUTH_COOKIE_MAX_AGE_MS,
+    });
+    // token 只放在 HttpOnly Cookie 里，响应体不再返回
+    return { user };
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  logout(@Res({ passthrough: true }) res: Response): void {
+    res.clearCookie(AUTH_COOKIE_NAME, { path: '/' });
   }
 
   @Get('profile')

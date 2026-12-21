@@ -1,10 +1,9 @@
-import {
-  Injectable,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
+import { ApiException } from '../common/api-exception';
+import { ERROR_CODES } from '../common/error-codes';
 import { PublicUser } from '../users/user.model';
 import { UsersService } from '../users/users.service';
 import { JwtPayload } from './jwt-payload';
@@ -25,7 +24,11 @@ export class AuthService {
   async login(dto: LoginDto): Promise<LoginResult> {
     const user = await this.usersService.findByUsername(dto.username);
     if (!user || !bcrypt.compareSync(dto.password, user.passwordHash)) {
-      throw new UnauthorizedException('用户名或密码错误');
+      throw new ApiException(
+        ERROR_CODES.INVALID_CREDENTIALS,
+        '用户名或密码错误',
+        HttpStatus.UNAUTHORIZED,
+      );
     }
     const payload: JwtPayload = {
       sub: user.id,
@@ -41,7 +44,11 @@ export class AuthService {
   async getProfile(userId: number): Promise<PublicUser> {
     const user = await this.usersService.findById(userId);
     if (!user) {
-      throw new NotFoundException('用户不存在');
+      throw new ApiException(
+        ERROR_CODES.USER_NOT_FOUND,
+        '用户不存在',
+        HttpStatus.NOT_FOUND,
+      );
     }
     return this.usersService.toPublic(user);
   }

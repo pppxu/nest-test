@@ -1,5 +1,5 @@
 import { IsIn, IsOptional, IsString, MinLength } from 'class-validator';
-import { UserRole } from '../user.model';
+import { USER_ROLES, UserRole } from '../user.model';
 
 export class CreateUserDto {
   @IsString()
@@ -15,6 +15,6 @@ export class CreateUserDto {
   password: string;
 
   @IsOptional()
-  @IsIn(['admin', 'editor', 'viewer'], { message: '角色不合法' })
+  @IsIn(USER_ROLES, { message: '角色不合法' })
   role?: UserRole;
 }

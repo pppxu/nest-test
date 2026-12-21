@@ -4,10 +4,11 @@
 
 ## 功能
 
-- JWT 登录 / 未登录跳转
+- JWT 登录（HttpOnly Cookie），`proxy.ts` 做路由守卫，未登录跳 `/login`
 - 后台布局：侧边栏、顶栏、用户信息、退出
 - 仪表盘：用户统计 + API 健康检查
-- 用户管理：列表、新增、删除（SQLite + Prisma 持久化，数据文件 `apps/api/dev.db`）
+- 用户管理：分页、搜索（用户名/姓名）、角色筛选、新增、编辑（姓名/角色/密码）、删除（SQLite + Prisma 持久化，数据文件 `apps/api/dev.db`）
+- 表单校验：前端 React Hook Form + Zod，后端 class-validator DTO
 
 ## 目录结构
 
@@ -21,10 +22,11 @@ admin-lab/
 │   │       ├── prisma/   # PrismaService（SQLite 适配器）
 │   │       └── users/    # 用户 CRUD
 │   └── web/        # Next.js 前端（端口 3000）
+│       ├── proxy.ts      # 路由守卫（检查登录 Cookie，未登录跳登录页）
 │       ├── app/
 │       │   ├── login/    # 登录页
 │       │   └── (admin)/  # 后台布局、仪表盘、用户管理
-│       └── lib/          # api client、token 工具、类型
+│       └── lib/          # api client、Zod 表单规则、类型
 ├── pnpm-workspace.yaml
 └── package.json
 ```
@@ -70,13 +72,37 @@ pnpm dev:api
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/health` | 否 | 健康检查 |
-| POST | `/auth/login` | 否 | 登录，返回 accessToken |
+| POST | `/auth/login` | 否 | 登录（200），签发 JWT 写入 HttpOnly Cookie，返回 `{ user }` |
+| POST | `/auth/logout` | 否 | 清除登录 Cookie（204） |
 | GET | `/auth/profile` | 是 | 当前登录用户 |
-| GET | `/users` | 是 | 用户列表 |
+| GET | `/users?page=1&pageSize=10&search=&role=` | 是 | 用户分页列表，返回 `{ items, total, page, pageSize }`；`search` 匹配用户名/姓名，`role` 为 `admin/editor/viewer` |
 | POST | `/users` | 是 | 新增用户 |
-| DELETE | `/users/:id` | 是 | 删除用户（内置 admin 不可删） |
+| PATCH | `/users/:id` | 是 | 修改姓名/角色/密码（字段都可选，密码留空不改；内置 admin 不可改角色） |
+| DELETE | `/users/:id` | 是 | 删除用户（204；内置 admin 不可删） |
 
-鉴权方式：请求头 `Authorization: Bearer <accessToken>`。
+鉴权方式：登录后后端写入 HttpOnly Cookie `admin_lab_token`（2 小时，`SameSite=Lax`，生产环境走 `Secure`），前端 `apiFetch` 自动带 `credentials: 'include'`；接口仍兼容请求头 `Authorization: Bearer <token>`，方便 curl/Postman 调试。未登录访问后台页面会被 `apps/web/proxy.ts` 重定向到 `/login`（Next.js 16 把 middleware 更名为 proxy）。注意前后端要用同一个主机名（都用 `localhost`），混用 `127.0.0.1` 会因 Cookie 不共享导致一直跳登录页。
+
+## 响应约定
+
+- 成功：用 HTTP 状态码表意，响应体直接是资源/数据。GET/PATCH 200，POST 创建 201，登录 200，删除/登出 204 无响应体。
+- 失败：非 2xx，统一错误体：
+
+```json
+{ "code": "USERNAME_TAKEN", "message": "用户名已存在", "statusCode": 409 }
+```
+
+| code | HTTP | 含义 |
+| --- | --- | --- |
+| `VALIDATION_FAILED` | 400 | 入参校验失败，`message` 为多条提示用「；」拼接 |
+| `INVALID_CREDENTIALS` | 401 | 用户名或密码错误 |
+| `AUTH_REQUIRED` | 401 | 未登录（缺 Cookie / Bearer Token） |
+| `TOKEN_INVALID` | 401 | Token 无效或已过期 |
+| `USER_NOT_FOUND` | 404 | 用户不存在 |
+| `USERNAME_TAKEN` | 409 | 用户名已存在 |
+| `ADMIN_PROTECTED` | 400 | 内置管理员受保护（不可删除、不可改角色） |
+| `BAD_REQUEST` / `NOT_FOUND` / `INTERNAL_ERROR` | 400/404/500 | 兜底通用码 |
+
+实现：业务异常抛 `ApiException(code, message, status)`（`apps/api/src/common/api-exception.ts`），全局 `ApiExceptionFilter` 统一输出，错误码集中定义在 `common/error-codes.ts`；前端 `ApiError` 同时携带 `status`、`message`、`code`。
 
 ## 环境变量
 
@@ -94,8 +120,7 @@ pnpm dev:api
 ## 学习路线建议
 
 1. 换成 PostgreSQL（用 Docker 跑库，改 Prisma provider 和 DATABASE_URL 后重新生成迁移）
-2. 用户列表加分页、搜索、角色筛选
-3. 增加 PATCH 接口支持编辑用户和角色
-4. 用 React Hook Form + Zod 重构前端表单校验
-5. token 改为 HttpOnly Cookie，并用 Next.js middleware 做路由守卫
-6. 补上测试（Nest 用 Jest + Supertest，前端用 Vitest + Testing Library）
+2. 加 RolesGuard + `@Roles()` 做基于角色的权限控制（目前只校验登录，不校验角色）
+3. 补上测试（Nest 用 Jest + Supertest，前端用 Vitest + Testing Library）
+4. 服务端数据改用 React Query / SWR，统一缓存与刷新状态
+5. 把前后端共享类型抽成独立包，或由 OpenAPI 生成

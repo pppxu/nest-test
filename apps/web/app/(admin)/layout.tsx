@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import { clearToken, getToken } from '@/lib/auth';
 import type { User } from '@/lib/types';
 
 const NAV_ITEMS = [
@@ -21,22 +20,29 @@ export default function AdminLayout({
   const [me, setMe] = useState<User | null>(null);
 
   useEffect(() => {
-    if (!getToken()) {
-      router.replace('/login');
-      return;
-    }
-    setReady(true);
+    // 路由守卫由 proxy.ts 负责（查 Cookie），这里再拿一次 profile 确认 token 仍有效
     apiFetch<User>('/auth/profile')
-      .then(setMe)
-      .catch(() => {
-        clearToken();
+      .then((user) => {
+        setMe(user);
+        setReady(true);
+      })
+      .catch(async () => {
+        // Cookie 过期或无效：尽量让后端清掉 Cookie，再回登录页
+        try {
+          await apiFetch('/auth/logout', { method: 'POST' });
+        } catch {
+          // 忽略登出失败，直接跳转
+        }
         router.replace('/login');
       });
   }, [router]);
 
-  function logout() {
-    clearToken();
-    router.replace('/login');
+  async function logout() {
+    try {
+      await apiFetch('/auth/logout', { method: 'POST' });
+    } finally {
+      router.replace('/login');
+    }
   }
 
   if (!ready) {

@@ -1,14 +1,22 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { HttpStatus } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
-import type { User as UserRow } from '../generated/prisma/client';
+import type {
+  Prisma,
+  User as UserRow,
+} from '../generated/prisma/client';
+import { ApiException } from '../common/api-exception';
+import { ERROR_CODES } from '../common/error-codes';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
-import { PublicUser, User, UserRole } from './user.model';
+import { ListUsersQueryDto } from './dto/list-users-query.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
+import {
+  PaginatedUsers,
+  PublicUser,
+  User,
+  UserRole,
+} from './user.model';
 
 @Injectable()
 export class UsersService {
@@ -24,9 +32,39 @@ export class UsersService {
     return rest;
   }
 
-  async findAll(): Promise<PublicUser[]> {
-    const users = await this.prisma.user.findMany({ orderBy: { id: 'asc' } });
-    return users.map((user) => this.toPublic(this.fromRow(user)));
+  async findAll(query: ListUsersQueryDto): Promise<PaginatedUsers> {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 10;
+    const keyword = query.search?.trim();
+
+    const where: Prisma.UserWhereInput = {
+      ...(query.role ? { role: query.role } : {}),
+      ...(keyword
+        ? {
+            OR: [
+              { username: { contains: keyword } },
+              { name: { contains: keyword } },
+            ],
+          }
+        : {}),
+    };
+
+    const [users, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        orderBy: { id: 'asc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    return {
+      items: users.map((user) => this.toPublic(this.fromRow(user))),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async findByUsername(username: string): Promise<User | null> {
@@ -41,7 +79,11 @@ export class UsersService {
 
   async create(dto: CreateUserDto): Promise<PublicUser> {
     if (await this.findByUsername(dto.username)) {
-      throw new ConflictException('用户名已存在');
+      throw new ApiException(
+        ERROR_CODES.USERNAME_TAKEN,
+        '用户名已存在',
+        HttpStatus.CONFLICT,
+      );
     }
     const user = await this.prisma.user.create({
       data: {
@@ -54,13 +96,51 @@ export class UsersService {
     return this.toPublic(this.fromRow(user));
   }
 
+  async update(id: number, dto: UpdateUserDto): Promise<PublicUser> {
+    const user = await this.findById(id);
+    if (!user) {
+      throw new ApiException(
+        ERROR_CODES.USER_NOT_FOUND,
+        '用户不存在',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (dto.role && user.username === 'admin' && dto.role !== 'admin') {
+      throw new ApiException(
+        ERROR_CODES.ADMIN_PROTECTED,
+        '内置管理员不可修改角色',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const data: Prisma.UserUpdateInput = {};
+    if (dto.name !== undefined) {
+      data.name = dto.name;
+    }
+    if (dto.role !== undefined) {
+      data.role = dto.role;
+    }
+    if (dto.password) {
+      data.passwordHash = bcrypt.hashSync(dto.password, 10);
+    }
+    const updated = await this.prisma.user.update({ where: { id }, data });
+    return this.toPublic(this.fromRow(updated));
+  }
+
   async remove(id: number): Promise<void> {
     const user = await this.findById(id);
     if (!user) {
-      throw new NotFoundException('用户不存在');
+      throw new ApiException(
+        ERROR_CODES.USER_NOT_FOUND,
+        '用户不存在',
+        HttpStatus.NOT_FOUND,
+      );
     }
     if (user.username === 'admin') {
-      throw new BadRequestException('内置管理员不可删除');
+      throw new ApiException(
+        ERROR_CODES.ADMIN_PROTECTED,
+        '内置管理员不可删除',
+        HttpStatus.BAD_REQUEST,
+      );
     }
     await this.prisma.user.delete({ where: { id } });
   }
