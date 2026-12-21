@@ -9,6 +9,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import {
   AUTH_COOKIE_MAX_AGE_MS,
@@ -20,7 +21,10 @@ import { LoginDto } from './login.dto';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly config: ConfigService,
+  ) {}
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
@@ -32,7 +36,8 @@ export class AuthController {
     res.cookie(AUTH_COOKIE_NAME, accessToken, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      // 业务环境标识，独立于构建模式 NODE_ENV；生产环境才要求 HTTPS Cookie
+      secure: this.config.get<string>('APP_ENV') === 'production',
       path: '/',
       maxAge: AUTH_COOKIE_MAX_AGE_MS,
     });

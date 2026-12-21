@@ -129,10 +129,13 @@ pnpm dev:api
 | --- | --- | --- |
 | `PORT` | `3001` | API 端口 |
 | `WEB_ORIGIN` | `http://localhost:3000` | CORS 允许的前端地址 |
+| `APP_ENV` | `development` | 业务环境标识（development/staging/production）；`production` 时登录 Cookie 加 `Secure` |
 | `JWT_SECRET` | `dev-secret-change-me` | JWT 签名密钥 |
 | `DATABASE_URL` | `file:./dev.db` | SQLite 文件路径（相对 `apps/api`） |
 
-前端如需改接口地址，设置 `NEXT_PUBLIC_API_URL`。
+前端环境变量：`NEXT_PUBLIC_API_URL` 改接口地址；`NEXT_PUBLIC_APP_ENV`（默认 `development`）用于仪表盘"运行环境"展示。
+
+> `NODE_ENV` 不要手工 export（`next dev/build/start`、Jest、Vitest 会自动切换），全局设置会导致 `next build` 失败；区分部署环境请用 `APP_ENV` / 各自的配置变量。
 
 ## 测试
 
@@ -151,6 +154,7 @@ pnpm dev:api
   - 用例：未登录重定向、密码错误提示、admin 登录并完成新增/编辑/删除、editor 只读界面、退出后不可再访问。
   - 首次使用需 `pnpm exec playwright install chromium` 下载浏览器；失败截图/trace 在 `test-results/`（已 gitignore）。
   - 注意：`pnpm e2e` 会以 3101 的 API 地址重新构建 `apps/web/.next`（`next dev` 用 `.next/dev` 不受影响；若之后要默认端口跑 `next start`，先重新 `pnpm build`）；e2e 中的 `nest build` 会清空 `apps/api/dist`，正在跑的 `dev:api` watcher 可能需要重启。
+  - 环境标识：`NODE_ENV` 交给 Next 自己管理，不在 shell 全局 export；业务环境用 `APP_ENV`（后端判断 Cookie 是否 Secure）与 `NEXT_PUBLIC_APP_ENV`（仪表盘显示）。Playwright 的 API webServer 显式传 `APP_ENV=development`，保证 http 下 Cookie 不带 Secure。
 
 ## 学习路线建议
 

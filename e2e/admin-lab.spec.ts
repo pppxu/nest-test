@@ -37,30 +37,30 @@ test.describe('Admin Lab E2E', () => {
     await login(page, 'admin', 'admin123');
     await expect(page).toHaveURL(/\/dashboard$/);
 
-    // 仪表盘统计加载完成（e2e 库初始 3 个种子用户）
-    const totalCard = page.locator('.ant-statistic').filter({ hasText: '用户总数' });
-    await expect(totalCard).toContainText('3');
+    // 仪表盘 KPI 卡片加载完成（e2e 库初始 3 个种子用户）
+    const totalCard = page.locator('.ant-card').filter({ hasText: '用户总数' });
+    await expect(totalCard.locator('.ant-statistic-content')).toContainText('3');
 
-    // 通过侧边栏菜单进入用户管理
-    await page.getByRole('link', { name: '用户管理' }).click();
+    // 通过顶部导航进入用户管理
+    await page.getByRole('link', { name: /用户管理/ }).click();
     await expect(page).toHaveURL(/\/users$/);
-    await expect(page.getByRole('cell', { name: 'admin', exact: true })).toBeVisible();
+    await expect(page.getByRole('cell', { name: /admin/ })).toBeVisible();
 
-    // 新增用户
-    await page.getByPlaceholder('至少 3 个字符').fill('e2e_user');
-    await page.getByPlaceholder('显示名称').fill('E2E 用户');
-    await page.getByPlaceholder('至少 6 个字符').fill('e2e12345');
-    await page.getByRole('button', { name: '新增用户' }).click();
-    await expect(
-      page.getByRole('cell', { name: 'e2e_user', exact: true }),
-    ).toBeVisible();
+    // 新增用户（右上角按钮 → 弹窗）
+    await page.getByRole('button', { name: /新增用户/ }).click();
+    const createModal = page.getByRole('dialog');
+    await createModal.getByPlaceholder('登录账号，至少 3 个字符').fill('e2e_user');
+    await createModal.getByPlaceholder('显示名称').fill('E2E 用户');
+    await createModal.getByPlaceholder('至少 6 个字符').fill('e2e12345');
+    await createModal.getByRole('button', { name: /新增用户/ }).click();
+    await expect(page.getByRole('cell', { name: /e2e_user/ })).toBeVisible();
 
     // 编辑姓名（弹窗）
     const row = page.getByRole('row').filter({ hasText: 'e2e_user' });
     await row.getByRole('button', { name: /编\s*辑/ }).click();
-    const modal = page.getByRole('dialog');
-    await modal.getByRole('textbox').first().fill('E2E 改名');
-    await modal.getByRole('button', { name: /保\s*存/ }).click();
+    const editModal = page.getByRole('dialog');
+    await editModal.getByRole('textbox').first().fill('E2E 改名');
+    await editModal.getByRole('button', { name: /保\s*存/ }).click();
     await expect(
       page.getByRole('cell', { name: 'E2E 改名', exact: true }),
     ).toBeVisible();
@@ -73,9 +73,7 @@ test.describe('Admin Lab E2E', () => {
       .filter({ hasText: '确定删除用户' })
       .getByRole('button', { name: /删\s*除/ })
       .click();
-    await expect(
-      page.getByRole('cell', { name: 'e2e_user', exact: true }),
-    ).toHaveCount(0);
+    await expect(page.getByRole('cell', { name: /e2e_user/ })).toHaveCount(0);
   });
 
   test('editor 登录后只读：看不到写操作入口', async ({ page }) => {
@@ -84,7 +82,7 @@ test.describe('Admin Lab E2E', () => {
 
     await page.goto('/users');
     await expect(page.getByText('仅可查看用户列表')).toBeVisible();
-    await expect(page.getByRole('cell', { name: 'admin', exact: true })).toBeVisible();
+    await expect(page.getByRole('cell', { name: /editor/ })).toBeVisible();
     await expect(page.getByRole('button', { name: '新增用户' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /编\s*辑/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /删\s*除/ })).toHaveCount(0);

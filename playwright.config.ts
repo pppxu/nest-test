@@ -30,6 +30,8 @@ export default defineConfig({
         WEB_ORIGIN: `http://localhost:${WEB_PORT}`,
         DATABASE_URL: 'file:./dev.e2e.db',
         JWT_SECRET: 'e2e-secret',
+        // 业务环境显式设为 development，保证 http 下登录 Cookie 不带 Secure；NODE_ENV 交给 Next 自己管理
+        APP_ENV: 'development',
       },
     },
     {

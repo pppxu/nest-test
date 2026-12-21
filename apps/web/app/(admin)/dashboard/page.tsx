@@ -248,7 +248,7 @@ export default function DashboardPage() {
                 <Typography.Text code>{API_URL}</Typography.Text>
               </Descriptions.Item>
               <Descriptions.Item label="运行环境">
-                {process.env.NODE_ENV}
+                {process.env.NEXT_PUBLIC_APP_ENV ?? 'development'}
               </Descriptions.Item>
               <Descriptions.Item label="鉴权方式">
                 JWT · HttpOnly Cookie
