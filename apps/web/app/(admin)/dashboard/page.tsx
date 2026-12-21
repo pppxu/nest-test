@@ -65,7 +65,7 @@ export default function DashboardPage() {
         <ul className="tips">
           <li>用 Docker 跑 PostgreSQL，把数据库从 SQLite 迁过去</li>
           <li>加基于角色的权限守卫（RolesGuard），限制 editor/viewer 的写操作</li>
-          <li>补测试：Nest 用 Jest + Supertest，前端用 Vitest + Testing Library</li>
+          <li>服务端数据改用 React Query / SWR，统一加载与刷新策略</li>
           <li>把前后端共享类型抽成独立包，或由 OpenAPI 生成</li>
         </ul>
       </section>

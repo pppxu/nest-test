@@ -63,6 +63,9 @@ pnpm dev:api
 | `pnpm dev` | 同时启动前端和后端 |
 | `pnpm build` | 构建所有应用 |
 | `pnpm lint` | 全部子包 TypeScript 检查 |
+| `pnpm test` | 运行全部测试（后端 e2e + 前端 Vitest） |
+| `pnpm --filter api test` | 仅后端 e2e（自动重建独立测试库 `dev.test.db`，不动 `dev.db`） |
+| `pnpm --filter web test` | 仅前端 Vitest |
 | `pnpm --filter api db:migrate` | 生成并应用数据库迁移 |
 | `pnpm --filter api db:seed` | 写入演示账号（已存在不覆盖） |
 | `pnpm db:view` | 浏览器查看 SQLite（http://127.0.0.1:4000） |
@@ -120,10 +123,19 @@ pnpm dev:api
 
 前端如需改接口地址，设置 `NEXT_PUBLIC_API_URL`。
 
+## 测试
+
+- 后端 `apps/api/test/app.e2e-spec.ts`：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、统一错误体、统计等）。
+  - `test/global-setup.js` 每次先用 Prisma 迁移 + seed 重建独立测试库 `apps/api/dev.test.db`；`test/setup-env.js` 在任何模块加载前把 `DATABASE_URL` 指向它，`@nestjs/config` 不会覆盖已存在的环境变量，因此不会碰 `dev.db`。
+  - Nest 12 的包是 ESM，Node 24 下需 `NODE_OPTIONS=--experimental-vm-modules` 让 Jest 支持 `require(esm)`，已写进 `apps/api` 的 `test` 脚本。
+- 前端 `apps/web/**/*.test.{ts,tsx}`：Vitest + jsdom + Testing Library。
+  - `lib/api.test.ts`：并发去重、30 秒缓存、过期重取、写后清缓存、401 清缓存、ApiError 解析
+  - `lib/schemas.test.ts`：Zod 表单规则与中文提示
+  - `app/login/page.test.tsx`：空提交显示校验提示、提交成功带 `credentials: 'include'` 并跳转
+
 ## 学习路线建议
 
 1. 换成 PostgreSQL（用 Docker 跑库，改 Prisma provider 和 DATABASE_URL 后重新生成迁移）
 2. 加 RolesGuard + `@Roles()` 做基于角色的权限控制（目前只校验登录，不校验角色）
-3. 补上测试（Nest 用 Jest + Supertest，前端用 Vitest + Testing Library）
-4. 服务端数据改用 React Query / SWR，统一缓存与刷新状态
-5. 把前后端共享类型抽成独立包，或由 OpenAPI 生成
+3. 服务端数据改用 React Query / SWR，统一缓存与刷新状态
+4. 把前后端共享类型抽成独立包，或由 OpenAPI 生成
