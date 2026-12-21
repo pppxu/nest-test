@@ -76,6 +76,7 @@ pnpm dev:api
 | POST | `/auth/logout` | 否 | 清除登录 Cookie（204） |
 | GET | `/auth/profile` | 是 | 当前登录用户 |
 | GET | `/users?page=1&pageSize=10&search=&role=` | 是 | 用户分页列表，返回 `{ items, total, page, pageSize }`；`search` 匹配用户名/姓名，`role` 为 `admin/editor/viewer` |
+| GET | `/users/stats` | 是 | 用户统计，返回 `{ total, admin, editor, viewer }`（仪表盘用，一次 groupBy） |
 | POST | `/users` | 是 | 新增用户 |
 | PATCH | `/users/:id` | 是 | 修改姓名/角色/密码（字段都可选，密码留空不改；内置 admin 不可改角色） |
 | DELETE | `/users/:id` | 是 | 删除用户（204；内置 admin 不可删） |
@@ -103,6 +104,8 @@ pnpm dev:api
 | `BAD_REQUEST` / `NOT_FOUND` / `INTERNAL_ERROR` | 400/404/500 | 兜底通用码 |
 
 实现：业务异常抛 `ApiException(code, message, status)`（`apps/api/src/common/api-exception.ts`），全局 `ApiExceptionFilter` 统一输出，错误码集中定义在 `common/error-codes.ts`；前端 `ApiError` 同时携带 `status`、`message`、`code`。
+
+缓存策略：接口响应统一带 `Cache-Control: no-store` 并关闭 Express 自动 ETag，浏览器不会缓存接口数据，也就不会出现 304；前端 `apiFetch` 另做了一层轻量缓存——GET 请求并发去重 + 30 秒内存缓存（`lib/api.ts` 的 `GET_CACHE_TTL_MS`），页面来回切换不重复发请求，任何 POST/PATCH/DELETE 成功或遇到 401 时清空。开发模式 React StrictMode 会把 effect 执行两次，并发去重保证只发一个网络请求。
 
 ## 环境变量
 

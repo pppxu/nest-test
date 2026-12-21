@@ -2,33 +2,23 @@
 
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import type { Health, PaginatedUsers, UserRole } from '@/lib/types';
-
-// 列表接口已分页，统计只取 total 即可（pageSize=1 减少传输）
-async function fetchUserCount(role?: UserRole): Promise<number> {
-  const params = new URLSearchParams({ page: '1', pageSize: '1' });
-  if (role) {
-    params.set('role', role);
-  }
-  const result = await apiFetch<PaginatedUsers>(`/users?${params.toString()}`);
-  return result.total;
-}
+import type { Health, UserStats } from '@/lib/types';
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState({ total: 0, admin: 0, editor: 0, viewer: 0 });
+  const [stats, setStats] = useState<UserStats>({
+    total: 0,
+    admin: 0,
+    editor: 0,
+    viewer: 0,
+  });
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    Promise.all([
-      fetchUserCount(),
-      fetchUserCount('admin'),
-      fetchUserCount('editor'),
-      fetchUserCount('viewer'),
-      apiFetch<Health>('/health'),
-    ])
-      .then(([total, admin, editor, viewer, healthInfo]) => {
-        setStats({ total, admin, editor, viewer });
+    // 聚合接口一次拿到全部统计，避免之前 4 次分页查询
+    Promise.all([apiFetch<UserStats>('/users/stats'), apiFetch<Health>('/health')])
+      .then(([statsData, healthInfo]) => {
+        setStats(statsData);
         setHealth(healthInfo);
       })
       .catch((err) => {
@@ -76,7 +66,6 @@ export default function DashboardPage() {
           <li>用 Docker 跑 PostgreSQL，把数据库从 SQLite 迁过去</li>
           <li>加基于角色的权限守卫（RolesGuard），限制 editor/viewer 的写操作</li>
           <li>补测试：Nest 用 Jest + Supertest，前端用 Vitest + Testing Library</li>
-          <li>服务端数据交给 React Query / SWR，统一加载与刷新状态</li>
           <li>把前后端共享类型抽成独立包，或由 OpenAPI 生成</li>
         </ul>
       </section>

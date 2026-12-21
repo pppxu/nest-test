@@ -16,6 +16,7 @@ import {
   PublicUser,
   User,
   UserRole,
+  UserStats,
 } from './user.model';
 
 @Injectable()
@@ -65,6 +66,23 @@ export class UsersService {
       page,
       pageSize,
     };
+  }
+
+  // 仪表盘用：一次 groupBy 拿到各角色数量，替代前端多次分页查询
+  async stats(): Promise<UserStats> {
+    const groups = await this.prisma.user.groupBy({
+      by: ['role'],
+      _count: { _all: true },
+    });
+    const result: UserStats = { total: 0, admin: 0, editor: 0, viewer: 0 };
+    for (const group of groups) {
+      const count = group._count._all;
+      result.total += count;
+      if (group.role === 'admin' || group.role === 'editor' || group.role === 'viewer') {
+        result[group.role] = count;
+      }
+    }
+    return result;
   }
 
   async findByUsername(username: string): Promise<User | null> {

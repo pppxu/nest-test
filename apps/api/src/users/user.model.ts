@@ -21,3 +21,10 @@ export interface PaginatedUsers {
   page: number;
   pageSize: number;
 }
+
+export interface UserStats {
+  total: number;
+  admin: number;
+  editor: number;
+  viewer: number;
+}

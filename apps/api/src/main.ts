@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 
@@ -16,6 +17,12 @@ async function bootstrap() {
   );
   // 统一错误响应：{ code, message, statusCode }
   app.useGlobalFilters(new ApiExceptionFilter());
+  // API 数据一律不缓存：不产生 304，也不让浏览器/代理存带身份的数据
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+  app.getHttpAdapter().getInstance().set('etag', false);
   const port = Number(process.env.PORT ?? 3001);
   await app.listen(port);
   console.log(`API running at http://localhost:${port}`);

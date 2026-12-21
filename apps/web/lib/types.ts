@@ -20,6 +20,13 @@ export interface PaginatedUsers {
   pageSize: number;
 }
 
+export interface UserStats {
+  total: number;
+  admin: number;
+  editor: number;
+  viewer: number;
+}
+
 export interface Health {
   status: string;
   time: string;

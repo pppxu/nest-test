@@ -28,6 +28,11 @@ export class UsersController {
     return this.usersService.findAll(query);
   }
 
+  @Get('stats')
+  stats() {
+    return this.usersService.stats();
+  }
+
   @Post()
   create(@Body() dto: CreateUserDto) {
     return this.usersService.create(dto);
