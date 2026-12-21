@@ -1,6 +1,8 @@
+import { USER_ROLES, type UserRole } from '@admin-lab/shared';
 import { z } from 'zod';
 
-export const ROLE_VALUES = ['admin', 'editor', 'viewer'] as const;
+// 与共享包保持同一份角色取值
+export const ROLE_VALUES = USER_ROLES as [UserRole, ...UserRole[]];
 
 export const loginSchema = z.object({
   username: z.string().min(1, '请输入用户名'),

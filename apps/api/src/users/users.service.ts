@@ -6,7 +6,7 @@ import type {
   User as UserRow,
 } from '../generated/prisma/client';
 import { ApiException } from '../common/api-exception';
-import { ERROR_CODES } from '../common/error-codes';
+import { ERROR_CODES } from '@admin-lab/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';

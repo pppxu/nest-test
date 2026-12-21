@@ -290,6 +290,58 @@ describe('Admin Lab API (e2e)', () => {
     });
   });
 
+  describe('角色权限（RolesGuard）', () => {
+    it.each(['editor', 'viewer'])(
+      '%s 可以读取列表与统计，但写操作返回 403 FORBIDDEN',
+      async (username) => {
+        const loginRes = await login(username, 'demo123');
+        expect(loginRes.status).toBe(200);
+        const cookie = (
+          loginRes.headers['set-cookie'] as unknown as string[]
+        )[0].split(';')[0];
+        const server = app.getHttpServer();
+
+        await request(server).get('/users').set('Cookie', cookie).expect(200);
+        await request(server)
+          .get('/users/stats')
+          .set('Cookie', cookie)
+          .expect(200);
+
+        const forbidden = {
+          code: 'FORBIDDEN',
+          message: '没有权限执行该操作',
+          statusCode: 403,
+        };
+
+        const createRes = await request(server)
+          .post('/users')
+          .set('Cookie', cookie)
+          .send({
+            username: 'test_forbidden',
+            name: '无权限',
+            password: 'test123',
+            role: 'viewer',
+          });
+        expect(createRes.status).toBe(403);
+        expect(createRes.body).toEqual(forbidden);
+
+        const editorId = 2;
+        const updateRes = await request(server)
+          .patch(`/users/${editorId}`)
+          .set('Cookie', cookie)
+          .send({ name: '无权限修改' });
+        expect(updateRes.status).toBe(403);
+        expect(updateRes.body).toEqual(forbidden);
+
+        const deleteRes = await request(server)
+          .delete(`/users/${editorId}`)
+          .set('Cookie', cookie);
+        expect(deleteRes.status).toBe(403);
+        expect(deleteRes.body).toEqual(forbidden);
+      },
+    );
+  });
+
   describe('统计与其他', () => {
     it('GET /users/stats 返回各角色数量', async () => {
       const res = await request(app.getHttpServer())

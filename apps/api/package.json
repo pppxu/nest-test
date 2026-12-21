@@ -3,16 +3,19 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
+    "predev": "pnpm --filter @admin-lab/shared build",
     "dev": "prisma generate && nest start --watch",
     "build": "prisma generate && nest build",
     "start": "node dist/main.js",
     "lint": "tsc --noEmit",
+    "pretest": "pnpm --filter @admin-lab/shared build",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed"
   },
   "dependencies": {
+    "@admin-lab/shared": "workspace:*",
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.6.3",

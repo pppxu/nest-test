@@ -3,7 +3,7 @@ import { HttpStatus } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { ApiException } from '../common/api-exception';
-import { ERROR_CODES } from '../common/error-codes';
+import { ERROR_CODES } from '@admin-lab/shared';
 import { PublicUser } from '../users/user.model';
 import { UsersService } from '../users/users.service';
 import { JwtPayload } from './jwt-payload';

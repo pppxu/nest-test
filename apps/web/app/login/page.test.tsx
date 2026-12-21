@@ -1,7 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearApiCache } from '@/lib/api';
 import LoginPage from './page';
 
 const replaceMock = vi.fn();
@@ -13,7 +12,6 @@ vi.mock('next/navigation', () => ({
 const fetchMock = vi.fn();
 
 beforeEach(() => {
-  clearApiCache();
   replaceMock.mockReset();
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
@@ -28,9 +26,9 @@ describe('登录页', () => {
     const user = userEvent.setup();
     render(<LoginPage />);
 
-    await user.clear(screen.getByLabelText('用户名'));
-    await user.clear(screen.getByLabelText('密码'));
-    await user.click(screen.getByRole('button', { name: '登录' }));
+    await user.clear(screen.getByLabelText(/用户名/));
+    await user.clear(screen.getByLabelText(/密码/));
+    await user.click(screen.getByRole('button', { name: /登\s*录/ }));
 
     expect(await screen.findByText('请输入用户名')).toBeInTheDocument();
     expect(screen.getByText('请输入密码')).toBeInTheDocument();
@@ -48,15 +46,14 @@ describe('登录页', () => {
     const user = userEvent.setup();
     render(<LoginPage />);
 
-    await user.click(screen.getByRole('button', { name: '登录' }));
+    await user.click(screen.getByRole('button', { name: /登\s*录/ }));
 
-    await waitFor(() =>
-      expect(replaceMock).toHaveBeenCalledWith('/dashboard'),
-    );
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith('/dashboard'));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toContain('/auth/login');
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('include');
+    expect(init.cache).toBe('no-store');
   });
 });

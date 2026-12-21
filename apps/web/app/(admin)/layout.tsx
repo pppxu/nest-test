@@ -1,90 +1,175 @@
 'use client';
 
+import {
+  DashboardOutlined,
+  LogoutOutlined,
+  TeamOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import {
+  Avatar,
+  Button,
+  Layout,
+  Menu,
+  Result,
+  Space,
+  Spin,
+  Typography,
+} from 'antd';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { apiFetch } from '@/lib/api';
-import type { User } from '@/lib/types';
+import { useLogout, useProfile } from '@/lib/queries';
 
-const NAV_ITEMS = [
-  { href: '/dashboard', label: '仪表盘' },
-  { href: '/users', label: '用户管理' },
-];
+const { Sider, Header, Content } = Layout;
 
 export default function AdminLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
   const router = useRouter();
-  const [ready, setReady] = useState(false);
-  const [me, setMe] = useState<User | null>(null);
+  const profileQuery = useProfile();
+  const logoutMutation = useLogout();
 
-  useEffect(() => {
-    // 路由守卫由 proxy.ts 负责（查 Cookie），这里再拿一次 profile 确认 token 仍有效
-    apiFetch<User>('/auth/profile')
-      .then((user) => {
-        setMe(user);
-        setReady(true);
-      })
-      .catch(async () => {
-        // Cookie 过期或无效：尽量让后端清掉 Cookie，再回登录页
-        try {
-          await apiFetch('/auth/logout', { method: 'POST' });
-        } catch {
-          // 忽略登出失败，直接跳转
-        }
-        router.replace('/login');
-      });
-  }, [router]);
+  const isUsers = pathname.startsWith('/users');
+  const selectedKey = isUsers ? '/users' : '/dashboard';
+  const title = isUsers ? '用户管理' : '仪表盘';
 
-  async function logout() {
+  const navItems = [
+    {
+      key: '/dashboard',
+      icon: <DashboardOutlined />,
+      label: <Link href="/dashboard">仪表盘</Link>,
+    },
+    {
+      key: '/users',
+      icon: <TeamOutlined />,
+      label: <Link href="/users">用户管理</Link>,
+    },
+  ];
+
+  if (profileQuery.isPending) {
+    return (
+      <div className="page-center">
+        <Spin size="large" />
+      </div>
+    );
+  }
+
+  // 401 已由 Providers 里的全局处理器清 Cookie 并跳转，这里只兜底展示其他错误
+  if (profileQuery.isError) {
+    return (
+      <div className="page-center">
+        <Result
+          status="error"
+          title="无法获取登录信息"
+          subTitle={
+            profileQuery.error instanceof Error
+              ? profileQuery.error.message
+              : undefined
+          }
+          extra={
+            <Button type="primary" onClick={() => router.replace('/login')}>
+              去登录
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const me = profileQuery.data;
+
+  async function handleLogout() {
     try {
-      await apiFetch('/auth/logout', { method: 'POST' });
-    } finally {
-      router.replace('/login');
+      await logoutMutation.mutateAsync();
+    } catch {
+      // 接口失败也回登录页
     }
+    router.replace('/login');
   }
-
-  if (!ready) {
-    return <div className="page-loading">加载中…</div>;
-  }
-
-  const title = pathname.startsWith('/users') ? '用户管理' : '仪表盘';
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">Admin Lab</div>
-        <nav className="nav">
-          {NAV_ITEMS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={
-                pathname.startsWith(item.href) ? 'nav-item active' : 'nav-item'
-              }
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="sidebar-footer">
-          <span className="sidebar-user">
-            {me ? `${me.name}（${me.username}）` : '已登录'}
-          </span>
-          <button className="btn btn-ghost btn-sm" onClick={logout}>
-            退出
-          </button>
+    <Layout style={{ minHeight: '100vh' }}>
+      <Sider width={220} theme="dark">
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            height: '100%',
+          }}
+        >
+          <div
+            style={{
+              color: '#fff',
+              fontSize: 18,
+              fontWeight: 700,
+              letterSpacing: 0.3,
+              padding: '20px 24px 12px',
+            }}
+          >
+            Admin Lab
+          </div>
+          <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={[selectedKey]}
+            items={navItems}
+            style={{ flex: 1, borderInlineEnd: 0 }}
+          />
+          <div
+            style={{
+              padding: 16,
+              borderTop: '1px solid rgba(255, 255, 255, 0.12)',
+            }}
+          >
+            <Space direction="vertical" size={10} style={{ width: '100%' }}>
+              <Space>
+                <Avatar size="small" icon={<UserOutlined />} />
+                <Typography.Text
+                  style={{ color: 'rgba(255, 255, 255, 0.85)', maxWidth: 140 }}
+                  ellipsis
+                >
+                  {me ? `${me.name}（${me.username}）` : ''}
+                </Typography.Text>
+              </Space>
+              <Button
+                block
+                ghost
+                icon={<LogoutOutlined />}
+                loading={logoutMutation.isPending}
+                onClick={handleLogout}
+              >
+                退出
+              </Button>
+            </Space>
+          </div>
         </div>
-      </aside>
+      </Sider>
 
-      <div className="main">
-        <header className="topbar">
-          <span className="topbar-title">{title}</span>
-          <span className="muted">React · Next.js · NestJS</span>
-        </header>
-        <main className="content">{children}</main>
-      </div>
-    </div>
+      <Layout>
+        <Header
+          style={{
+            background: '#fff',
+            padding: '0 24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            borderBottom: '1px solid #f0f0f0',
+          }}
+        >
+          <Typography.Title level={4} style={{ margin: 0 }}>
+            {title}
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            React · Next.js · NestJS
+          </Typography.Text>
+        </Header>
+        <Content style={{ padding: 24 }}>
+          <Space direction="vertical" size={20} style={{ width: '100%' }}>
+            {children}
+          </Space>
+        </Content>
+      </Layout>
+    </Layout>
   );
 }

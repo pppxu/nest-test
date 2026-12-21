@@ -1,23 +1,48 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import {
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm } from 'react-hook-form';
-import { apiFetch } from '@/lib/api';
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Card,
+  Col,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Row,
+  Select,
+  Space,
+  Table,
+  Tag,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import { useEffect, useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import {
+  useCreateUser,
+  useDeleteUser,
+  useProfile,
+  useUpdateUser,
+  useUsers,
+  type UsersQuery,
+} from '@/lib/queries';
 import {
   createUserSchema,
   updateUserSchema,
   type CreateUserFormValues,
   type UpdateUserFormValues,
 } from '@/lib/schemas';
-import {
-  ROLE_LABELS,
-  type PaginatedUsers,
-  type User,
-  type UserRole,
-} from '@/lib/types';
+import { ROLE_LABELS, type User, type UserRole } from '@/lib/types';
 
-const PAGE_SIZE_OPTIONS = [5, 10, 20];
 const EMPTY_CREATE: CreateUserFormValues = {
   username: '',
   name: '',
@@ -25,32 +50,27 @@ const EMPTY_CREATE: CreateUserFormValues = {
   role: 'viewer',
 };
 
-type RoleFilter = '' | UserRole;
+const ROLE_OPTIONS = (
+  Object.entries(ROLE_LABELS) as [UserRole, string][]
+).map(([value, label]) => ({ value, label }));
 
-interface ListFilter {
-  page: number;
-  pageSize: number;
-  search: string;
-  role: RoleFilter;
-}
-
-const ROLE_ENTRIES = Object.entries(ROLE_LABELS) as [UserRole, string][];
+const ROLE_TAG_COLORS: Record<UserRole, string> = {
+  admin: 'blue',
+  editor: 'green',
+  viewer: 'default',
+};
 
 export default function UsersPage() {
-  const [filter, setFilter] = useState<ListFilter>({
+  const { message } = AntdApp.useApp();
+
+  const [filter, setFilter] = useState<UsersQuery>({
     page: 1,
     pageSize: 10,
     search: '',
     role: '',
   });
   const [searchInput, setSearchInput] = useState('');
-  const [data, setData] = useState<PaginatedUsers | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [listError, setListError] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
   const [editing, setEditing] = useState<User | null>(null);
-
-  const refresh = useCallback(() => setReloadKey((key) => key + 1), []);
 
   // 搜索输入防抖 300ms，写入筛选条件并回到第一页
   useEffect(() => {
@@ -65,47 +85,19 @@ export default function UsersPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    const params = new URLSearchParams({
-      page: String(filter.page),
-      pageSize: String(filter.pageSize),
-    });
-    if (filter.search) {
-      params.set('search', filter.search);
-    }
-    if (filter.role) {
-      params.set('role', filter.role);
-    }
-    apiFetch<PaginatedUsers>(`/users?${params.toString()}`)
-      .then((res) => {
-        if (!cancelled) {
-          setData(res);
-          setListError('');
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setListError(err instanceof Error ? err.message : '加载失败');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [filter, reloadKey]);
+  const profileQuery = useProfile();
+  const isAdmin = profileQuery.data?.role === 'admin';
+  const usersQuery = useUsers(filter);
+  const createMutation = useCreateUser();
+  const updateMutation = useUpdateUser();
+  const deleteMutation = useDeleteUser();
 
   // ---------- 新增用户 ----------
   const {
-    register: registerCreate,
     handleSubmit: handleCreateSubmit,
     formState: createState,
     reset: resetCreate,
+    control: createControl,
   } = useForm<CreateUserFormValues>({
     resolver: zodResolver(createUserSchema),
     defaultValues: EMPTY_CREATE,
@@ -115,14 +107,10 @@ export default function UsersPage() {
   async function onCreate(values: CreateUserFormValues) {
     setCreateError('');
     try {
-      await apiFetch<User>('/users', {
-        method: 'POST',
-        body: JSON.stringify(values),
-      });
+      await createMutation.mutateAsync(values);
       resetCreate(EMPTY_CREATE);
-      // 新用户 id 最大，回到第一页按当前筛选重新加载
       setFilter((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
-      refresh();
+      message.success('新增用户成功');
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : '创建失败');
     }
@@ -130,10 +118,10 @@ export default function UsersPage() {
 
   // ---------- 编辑用户（弹窗） ----------
   const {
-    register: registerEdit,
     handleSubmit: handleEditSubmit,
     formState: editState,
     reset: resetEdit,
+    control: editControl,
   } = useForm<UpdateUserFormValues>({
     resolver: zodResolver(updateUserSchema),
     defaultValues: { name: '', role: 'viewer', password: '' },
@@ -165,12 +153,9 @@ export default function UsersPage() {
       payload.password = values.password;
     }
     try {
-      await apiFetch<User>(`/users/${editing.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
+      await updateMutation.mutateAsync({ id: editing.id, payload });
       setEditing(null);
-      refresh();
+      message.success('保存成功');
     } catch (err) {
       setEditError(err instanceof Error ? err.message : '保存失败');
     }
@@ -178,317 +163,317 @@ export default function UsersPage() {
 
   // ---------- 删除用户 ----------
   async function handleDelete(user: User) {
-    if (!window.confirm(`确定删除用户「${user.username}」吗？`)) {
-      return;
-    }
-    setListError('');
     try {
-      await apiFetch(`/users/${user.id}`, { method: 'DELETE' });
+      await deleteMutation.mutateAsync(user.id);
       // 删的是当前页最后一条且不是第一页时，回退一页
-      if (data && data.items.length === 1 && filter.page > 1) {
+      if (
+        usersQuery.data &&
+        usersQuery.data.items.length === 1 &&
+        filter.page > 1
+      ) {
         setFilter((prev) => ({ ...prev, page: prev.page - 1 }));
-      } else {
-        refresh();
       }
+      message.success('删除成功');
     } catch (err) {
-      setListError(err instanceof Error ? err.message : '删除失败');
+      message.error(err instanceof Error ? err.message : '删除失败');
     }
   }
 
-  const total = data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / filter.pageSize));
+  const columns: ColumnsType<User> = [
+    { title: '用户名', dataIndex: 'username', key: 'username' },
+    { title: '姓名', dataIndex: 'name', key: 'name' },
+    {
+      title: '角色',
+      dataIndex: 'role',
+      key: 'role',
+      render: (role: UserRole) => (
+        <Tag color={ROLE_TAG_COLORS[role]}>{ROLE_LABELS[role]}</Tag>
+      ),
+    },
+    {
+      title: '创建时间',
+      dataIndex: 'createdAt',
+      key: 'createdAt',
+      render: (value: string) => new Date(value).toLocaleString('zh-CN'),
+    },
+  ];
+
+  if (isAdmin) {
+    columns.push({
+      title: '操作',
+      key: 'actions',
+      render: (_, user) => (
+        <Space size="small">
+          <Button
+            size="small"
+            icon={<EditOutlined />}
+            onClick={() => openEdit(user)}
+          >
+            编辑
+          </Button>
+          <Popconfirm
+            title={`确定删除用户「${user.username}」吗？`}
+            okText="删除"
+            cancelText="取消"
+            okButtonProps={{ danger: true }}
+            disabled={user.username === 'admin'}
+            onConfirm={() => handleDelete(user)}
+          >
+            <Button
+              size="small"
+              danger
+              icon={<DeleteOutlined />}
+              disabled={user.username === 'admin'}
+            >
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    });
+  }
 
   return (
-    <div className="stack">
-      <section className="panel">
-        <h2 className="panel-title">新增用户</h2>
-        <form
-          className="form-grid"
-          onSubmit={handleCreateSubmit(onCreate)}
-          noValidate
-        >
-          <label className="field">
-            <span>用户名</span>
-            <input
-              {...registerCreate('username')}
-              placeholder="至少 3 个字符"
-              aria-invalid={createState.errors.username ? 'true' : undefined}
-            />
-            {createState.errors.username && (
-              <p className="field-error">
-                {createState.errors.username.message}
-              </p>
-            )}
-          </label>
-          <label className="field">
-            <span>姓名</span>
-            <input
-              {...registerCreate('name')}
-              placeholder="显示名称"
-              aria-invalid={createState.errors.name ? 'true' : undefined}
-            />
-            {createState.errors.name && (
-              <p className="field-error">{createState.errors.name.message}</p>
-            )}
-          </label>
-          <label className="field">
-            <span>密码</span>
-            <input
-              type="password"
-              {...registerCreate('password')}
-              placeholder="至少 6 个字符"
-              aria-invalid={createState.errors.password ? 'true' : undefined}
-            />
-            {createState.errors.password && (
-              <p className="field-error">
-                {createState.errors.password.message}
-              </p>
-            )}
-          </label>
-          <label className="field">
-            <span>角色</span>
-            <select {...registerCreate('role')}>
-              {ROLE_ENTRIES.map(([role, label]) => (
-                <option key={role} value={role}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="form-actions">
-            <button
-              className="btn btn-primary"
-              disabled={createState.isSubmitting}
-            >
-              {createState.isSubmitting ? '提交中…' : '新增用户'}
-            </button>
-          </div>
-        </form>
-        {createError && <p className="error">{createError}</p>}
-      </section>
+    <>
+      {isAdmin ? (
+        <Card title="新增用户">
+          <form onSubmit={handleCreateSubmit(onCreate)} noValidate>
+            <Row gutter={[16, 0]} align="bottom">
+              <Col xs={24} sm={12} lg={5}>
+                <Controller
+                  control={createControl}
+                  name="username"
+                  render={({ field, fieldState }) => (
+                    <Form.Item
+                      label="用户名"
+                      validateStatus={fieldState.error ? 'error' : undefined}
+                      help={fieldState.error?.message}
+                    >
+                      <Input {...field} placeholder="至少 3 个字符" />
+                    </Form.Item>
+                  )}
+                />
+              </Col>
+              <Col xs={24} sm={12} lg={5}>
+                <Controller
+                  control={createControl}
+                  name="name"
+                  render={({ field, fieldState }) => (
+                    <Form.Item
+                      label="姓名"
+                      validateStatus={fieldState.error ? 'error' : undefined}
+                      help={fieldState.error?.message}
+                    >
+                      <Input {...field} placeholder="显示名称" />
+                    </Form.Item>
+                  )}
+                />
+              </Col>
+              <Col xs={24} sm={12} lg={5}>
+                <Controller
+                  control={createControl}
+                  name="password"
+                  render={({ field, fieldState }) => (
+                    <Form.Item
+                      label="密码"
+                      validateStatus={fieldState.error ? 'error' : undefined}
+                      help={fieldState.error?.message}
+                    >
+                      <Input.Password
+                        {...field}
+                        placeholder="至少 6 个字符"
+                        autoComplete="new-password"
+                      />
+                    </Form.Item>
+                  )}
+                />
+              </Col>
+              <Col xs={24} sm={12} lg={5}>
+                <Controller
+                  control={createControl}
+                  name="role"
+                  render={({ field, fieldState }) => (
+                    <Form.Item
+                      label="角色"
+                      validateStatus={fieldState.error ? 'error' : undefined}
+                      help={fieldState.error?.message}
+                    >
+                      <Select {...field} options={ROLE_OPTIONS} />
+                    </Form.Item>
+                  )}
+                />
+              </Col>
+              <Col xs={24} sm={12} lg={4}>
+                <Form.Item label=" " colon={false}>
+                  <Button
+                    type="primary"
+                    htmlType="submit"
+                    icon={<PlusOutlined />}
+                    loading={createState.isSubmitting}
+                    block
+                  >
+                    新增用户
+                  </Button>
+                </Form.Item>
+              </Col>
+            </Row>
+            {createError && <Alert type="error" showIcon title={createError} />}
+          </form>
+        </Card>
+      ) : (
+        !profileQuery.isPending && (
+          <Alert
+            type="info"
+            showIcon
+            title={`当前角色为「${ROLE_LABELS[profileQuery.data?.role ?? 'viewer']}」，仅可查看用户列表；新增、编辑、删除需要管理员权限`}
+          />
+        )
+      )}
 
-      <section className="panel">
-        <h2 className="panel-title">用户列表</h2>
-
-        <div className="toolbar">
-          <input
-            className="input"
-            type="search"
+      <Card
+        title="用户列表"
+        extra={
+          <Button
+            icon={<ReloadOutlined />}
+            loading={usersQuery.isFetching}
+            onClick={() => void usersQuery.refetch()}
+          >
+            刷新
+          </Button>
+        }
+      >
+        <Space wrap style={{ marginBottom: 16 }}>
+          <Input
+            allowClear
+            prefix={<SearchOutlined />}
             placeholder="搜索用户名或姓名"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
+            style={{ width: 260 }}
           />
-          <select
-            className="input"
-            value={filter.role}
-            onChange={(event) =>
+          <Select
+            allowClear
+            placeholder="全部角色"
+            value={filter.role || undefined}
+            options={ROLE_OPTIONS}
+            onChange={(value) =>
               setFilter((prev) => ({
                 ...prev,
-                role: event.target.value as RoleFilter,
+                role: (value ?? '') as UsersQuery['role'],
                 page: 1,
               }))
             }
-            aria-label="角色筛选"
-          >
-            <option value="">全部角色</option>
-            {ROLE_ENTRIES.map(([role, label]) => (
-              <option key={role} value={role}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <select
-            className="input"
-            value={filter.pageSize}
-            onChange={(event) =>
-              setFilter((prev) => ({
-                ...prev,
-                pageSize: Number(event.target.value),
-                page: 1,
-              }))
+            style={{ width: 140 }}
+          />
+        </Space>
+
+        {usersQuery.isError && (
+          <Alert
+            type="error"
+            showIcon
+            title={
+              usersQuery.error instanceof Error
+                ? usersQuery.error.message
+                : '加载失败'
             }
-            aria-label="每页条数"
-          >
-            {PAGE_SIZE_OPTIONS.map((size) => (
-              <option key={size} value={size}>
-                每页 {size} 条
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {listError && <p className="error">{listError}</p>}
-
-        {loading && !data ? (
-          <p className="muted">加载中…</p>
-        ) : data && data.items.length === 0 ? (
-          <p className="muted">没有符合条件的用户</p>
-        ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>用户名</th>
-                <th>姓名</th>
-                <th>角色</th>
-                <th>创建时间</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data?.items.map((user) => (
-                <tr key={user.id}>
-                  <td>{user.username}</td>
-                  <td>{user.name}</td>
-                  <td>
-                    <span className={`badge badge-${user.role}`}>
-                      {ROLE_LABELS[user.role]}
-                    </span>
-                  </td>
-                  <td>{new Date(user.createdAt).toLocaleString('zh-CN')}</td>
-                  <td>
-                    <div className="row-actions">
-                      <button
-                        className="btn btn-default btn-sm"
-                        onClick={() => openEdit(user)}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => handleDelete(user)}
-                        disabled={user.username === 'admin'}
-                        title={
-                          user.username === 'admin'
-                            ? '内置管理员不可删除'
-                            : '删除用户'
-                        }
-                      >
-                        删除
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            style={{ marginBottom: 12 }}
+          />
         )}
 
-        <div className="pagination">
-          <span className="muted">
-            共 {total} 条 · 第 {data?.page ?? filter.page} / {totalPages} 页
-          </span>
-          <div className="pagination-actions">
-            <button
-              className="btn btn-default btn-sm"
-              disabled={filter.page <= 1 || loading}
-              onClick={() =>
-                setFilter((prev) => ({ ...prev, page: prev.page - 1 }))
-              }
-            >
-              上一页
-            </button>
-            <button
-              className="btn btn-default btn-sm"
-              disabled={filter.page >= totalPages || loading}
-              onClick={() =>
-                setFilter((prev) => ({ ...prev, page: prev.page + 1 }))
-              }
-            >
-              下一页
-            </button>
-          </div>
-        </div>
-      </section>
+        <Table<User>
+          rowKey="id"
+          columns={columns}
+          dataSource={usersQuery.data?.items ?? []}
+          loading={usersQuery.isFetching}
+          pagination={{
+            current: filter.page,
+            pageSize: filter.pageSize,
+            total: usersQuery.data?.total ?? 0,
+            showSizeChanger: true,
+            pageSizeOptions: [5, 10, 20],
+            showTotal: (total) => `共 ${total} 条`,
+            onChange: (page, pageSize) =>
+              setFilter((prev) => ({ ...prev, page, pageSize })),
+          }}
+        />
+      </Card>
 
-      {editing && (
-        <div className="modal-backdrop" role="presentation" onClick={closeEdit}>
-          <div
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="edit-user-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2 className="modal-title" id="edit-user-title">
-                编辑用户：{editing.username}
-              </h2>
-              <button
-                type="button"
-                className="btn btn-default btn-sm"
-                onClick={closeEdit}
-                disabled={editState.isSubmitting}
+      <Modal
+        open={editing !== null}
+        title={`编辑用户：${editing?.username ?? ''}`}
+        onCancel={closeEdit}
+        footer={null}
+      >
+        <form onSubmit={handleEditSubmit(onEdit)} noValidate>
+          <Controller
+            control={editControl}
+            name="name"
+            render={({ field, fieldState }) => (
+              <Form.Item
+                label="姓名"
+                validateStatus={fieldState.error ? 'error' : undefined}
+                help={fieldState.error?.message}
               >
-                关闭
-              </button>
-            </div>
-            <form onSubmit={handleEditSubmit(onEdit)} noValidate>
-              <label className="field">
-                <span>姓名</span>
-                <input
-                  {...registerEdit('name')}
-                  aria-invalid={editState.errors.name ? 'true' : undefined}
+                <Input {...field} />
+              </Form.Item>
+            )}
+          />
+          <Controller
+            control={editControl}
+            name="role"
+            render={({ field, fieldState }) => (
+              <Form.Item
+                label="角色"
+                validateStatus={fieldState.error ? 'error' : undefined}
+                help={fieldState.error?.message}
+              >
+                <Select
+                  {...field}
+                  options={ROLE_OPTIONS}
+                  disabled={editing?.username === 'admin'}
                 />
-                {editState.errors.name && (
-                  <p className="field-error">
-                    {editState.errors.name.message}
-                  </p>
-                )}
-              </label>
-              <label className="field">
-                <span>角色</span>
-                <select
-                  {...registerEdit('role')}
-                  disabled={editing.username === 'admin'}
-                  title={
-                    editing.username === 'admin'
-                      ? '内置管理员不可修改角色'
-                      : undefined
-                  }
-                >
-                  {ROLE_ENTRIES.map(([role, label]) => (
-                    <option key={role} value={role}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>新密码（留空则不修改）</span>
-                <input
-                  type="password"
-                  {...registerEdit('password')}
+              </Form.Item>
+            )}
+          />
+          <Controller
+            control={editControl}
+            name="password"
+            render={({ field, fieldState }) => (
+              <Form.Item
+                label="新密码（留空则不修改）"
+                validateStatus={fieldState.error ? 'error' : undefined}
+                help={fieldState.error?.message}
+              >
+                <Input.Password
+                  {...field}
                   placeholder="至少 6 个字符"
                   autoComplete="new-password"
-                  aria-invalid={editState.errors.password ? 'true' : undefined}
                 />
-                {editState.errors.password && (
-                  <p className="field-error">
-                    {editState.errors.password.message}
-                  </p>
-                )}
-              </label>
-              {editError && <p className="error">{editError}</p>}
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-default"
-                  onClick={closeEdit}
-                  disabled={editState.isSubmitting}
-                >
-                  取消
-                </button>
-                <button
-                  className="btn btn-primary"
-                  disabled={editState.isSubmitting}
-                >
-                  {editState.isSubmitting ? '保存中…' : '保存'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
+              </Form.Item>
+            )}
+          />
+          {editError && (
+            <Alert
+              type="error"
+              showIcon
+              title={editError}
+              style={{ marginBottom: 16 }}
+            />
+          )}
+          <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button onClick={closeEdit} disabled={editState.isSubmitting}>
+              取消
+            </Button>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={editState.isSubmitting}
+            >
+              保存
+            </Button>
+          </Space>
+        </form>
+      </Modal>
+    </>
   );
 }

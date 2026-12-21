@@ -3,13 +3,13 @@
   "private": true,
   "packageManager": "pnpm@10.33.0",
   "scripts": {
-    "dev": "concurrently -n api,web -c blue,green \"pnpm --filter api dev\" \"pnpm --filter web dev\"",
+    "dev": "pnpm --filter @admin-lab/shared build && concurrently -n api,web -c blue,green \"pnpm --filter api dev\" \"pnpm --filter web dev\"",
     "dev:api": "pnpm --filter api dev",
     "dev:web": "pnpm --filter web dev",
     "db:view": "npx -y sqlite-dashboard --port 4000 apps/api/dev.db",
     "build": "pnpm -r build",
-    "lint": "pnpm -r lint",
-    "test": "pnpm -r test"
+    "lint": "pnpm --filter @admin-lab/shared build && pnpm -r lint",
+    "test": "pnpm --filter @admin-lab/shared build && pnpm -r test"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

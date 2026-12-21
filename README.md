@@ -5,10 +5,13 @@
 ## 功能
 
 - JWT 登录（HttpOnly Cookie），`proxy.ts` 做路由守卫，未登录跳 `/login`
-- 后台布局：侧边栏、顶栏、用户信息、退出
+- 权限控制：`RolesGuard` + `@Roles('admin')`，新增/编辑/删除仅管理员可操作，editor/viewer 只读；前端按角色隐藏写操作入口
+- 后台布局（Ant Design v6）：侧边栏、顶栏、用户信息、退出
 - 仪表盘：用户统计 + API 健康检查
 - 用户管理：分页、搜索（用户名/姓名）、角色筛选、新增、编辑（姓名/角色/密码）、删除（SQLite + Prisma 持久化，数据文件 `apps/api/dev.db`）
-- 表单校验：前端 React Hook Form + Zod，后端 class-validator DTO
+- 服务端数据用 `@tanstack/react-query` 统一管理：30 秒 `staleTime`、翻页保留上一页数据、写操作后 invalidate 列表与统计、401 全局清理 Cookie 并跳登录
+- 表单校验：前端 React Hook Form + Zod（antd 输入组件用 `Controller` 接入），后端 class-validator DTO
+- 共享类型：`@admin-lab/shared` 包统一角色、API 契约类型与错误码
 
 ## 目录结构
 
@@ -18,15 +21,19 @@ admin-lab/
 │   ├── api/        # NestJS 后端（端口 3001）
 │   │   ├── prisma/       # schema、迁移、种子脚本
 │   │   └── src/
-│   │       ├── auth/     # 登录、JWT 守卫
+│   │       ├── auth/     # 登录、JWT 守卫、RolesGuard / @Roles
+│   │       ├── common/   # ApiException、全局异常过滤器
 │   │       ├── prisma/   # PrismaService（SQLite 适配器）
 │   │       └── users/    # 用户 CRUD
-│   └── web/        # Next.js 前端（端口 3000）
+│   └── web/        # Next.js 前端（端口 3000，UI 用 Ant Design v6）
 │       ├── proxy.ts      # 路由守卫（检查登录 Cookie，未登录跳登录页）
 │       ├── app/
+│       │   ├── providers.tsx # QueryClientProvider + ConfigProvider(zhCN) + AntdRegistry
 │       │   ├── login/    # 登录页
 │       │   └── (admin)/  # 后台布局、仪表盘、用户管理
-│       └── lib/          # api client、Zod 表单规则、类型
+│       └── lib/          # api client、React Query hooks、Zod 表单规则、类型
+├── packages/
+│   └── shared/     # @admin-lab/shared：前后端共享的角色、契约类型、错误码
 ├── pnpm-workspace.yaml
 └── package.json
 ```
@@ -80,9 +87,9 @@ pnpm dev:api
 | GET | `/auth/profile` | 是 | 当前登录用户 |
 | GET | `/users?page=1&pageSize=10&search=&role=` | 是 | 用户分页列表，返回 `{ items, total, page, pageSize }`；`search` 匹配用户名/姓名，`role` 为 `admin/editor/viewer` |
 | GET | `/users/stats` | 是 | 用户统计，返回 `{ total, admin, editor, viewer }`（仪表盘用，一次 groupBy） |
-| POST | `/users` | 是 | 新增用户 |
-| PATCH | `/users/:id` | 是 | 修改姓名/角色/密码（字段都可选，密码留空不改；内置 admin 不可改角色） |
-| DELETE | `/users/:id` | 是 | 删除用户（204；内置 admin 不可删） |
+| POST | `/users` | 是（admin） | 新增用户 |
+| PATCH | `/users/:id` | 是（admin） | 修改姓名/角色/密码（字段都可选，密码留空不改；内置 admin 不可改角色） |
+| DELETE | `/users/:id` | 是（admin） | 删除用户（204；内置 admin 不可删） |
 
 鉴权方式：登录后后端写入 HttpOnly Cookie `admin_lab_token`（2 小时，`SameSite=Lax`，生产环境走 `Secure`），前端 `apiFetch` 自动带 `credentials: 'include'`；接口仍兼容请求头 `Authorization: Bearer <token>`，方便 curl/Postman 调试。未登录访问后台页面会被 `apps/web/proxy.ts` 重定向到 `/login`（Next.js 16 把 middleware 更名为 proxy）。注意前后端要用同一个主机名（都用 `localhost`），混用 `127.0.0.1` 会因 Cookie 不共享导致一直跳登录页。
 
@@ -101,14 +108,17 @@ pnpm dev:api
 | `INVALID_CREDENTIALS` | 401 | 用户名或密码错误 |
 | `AUTH_REQUIRED` | 401 | 未登录（缺 Cookie / Bearer Token） |
 | `TOKEN_INVALID` | 401 | Token 无效或已过期 |
+| `FORBIDDEN` | 403 | 当前角色无权执行（如 editor/viewer 调用写接口） |
 | `USER_NOT_FOUND` | 404 | 用户不存在 |
 | `USERNAME_TAKEN` | 409 | 用户名已存在 |
 | `ADMIN_PROTECTED` | 400 | 内置管理员受保护（不可删除、不可改角色） |
 | `BAD_REQUEST` / `NOT_FOUND` / `INTERNAL_ERROR` | 400/404/500 | 兜底通用码 |
 
-实现：业务异常抛 `ApiException(code, message, status)`（`apps/api/src/common/api-exception.ts`），全局 `ApiExceptionFilter` 统一输出，错误码集中定义在 `common/error-codes.ts`；前端 `ApiError` 同时携带 `status`、`message`、`code`。
+实现：业务异常抛 `ApiException(code, message, status)`（`apps/api/src/common/api-exception.ts`），全局 `ApiExceptionFilter` 统一输出；错误码与契约类型集中在共享包 `packages/shared`（`@admin-lab/shared`，前后端同源）；前端 `ApiError` 同时携带 `status`、`message`、`code`。
 
-缓存策略：接口响应统一带 `Cache-Control: no-store` 并关闭 Express 自动 ETag，浏览器不会缓存接口数据，也就不会出现 304；前端 `apiFetch` 另做了一层轻量缓存——GET 请求并发去重 + 30 秒内存缓存（`lib/api.ts` 的 `GET_CACHE_TTL_MS`），页面来回切换不重复发请求，任何 POST/PATCH/DELETE 成功或遇到 401 时清空。开发模式 React StrictMode 会把 effect 执行两次，并发去重保证只发一个网络请求。
+权限：`UsersController` 上挂 `@UseGuards(JwtAuthGuard, RolesGuard)`，写接口加 `@Roles('admin')`（`apps/api/src/auth/roles.guard.ts` 读取 `@Roles` 元数据并与 `request.user.role` 比对）；读取类接口所有已登录角色可用。
+
+数据请求与缓存：接口响应统一 `Cache-Control: no-store` 且关闭 ETag，不产生 304；前端不再手写请求缓存，统一交给 React Query（`apps/web/lib/queries.ts`）——查询 `staleTime: 30s`、不重试、不随窗口聚焦重拉；列表翻页用 `keepPreviousData`；新增/编辑/删除成功后 invalidate `['users']` 与 `['user-stats']`；任意查询返回 401 时 `Providers` 里的 `QueryCache.onError` 会调用登出接口清 Cookie、清空缓存并整页跳转 `/login`。开发模式 StrictMode 的 effect 双跑也会被 React Query 的请求去重合并成一次。
 
 ## 环境变量
 
@@ -125,17 +135,19 @@ pnpm dev:api
 
 ## 测试
 
-- 后端 `apps/api/test/app.e2e-spec.ts`：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、统一错误体、统计等）。
+- 后端 `apps/api/test/app.e2e-spec.ts`（20 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计等）。
   - `test/global-setup.js` 每次先用 Prisma 迁移 + seed 重建独立测试库 `apps/api/dev.test.db`；`test/setup-env.js` 在任何模块加载前把 `DATABASE_URL` 指向它，`@nestjs/config` 不会覆盖已存在的环境变量，因此不会碰 `dev.db`。
   - Nest 12 的包是 ESM，Node 24 下需 `NODE_OPTIONS=--experimental-vm-modules` 让 Jest 支持 `require(esm)`，已写进 `apps/api` 的 `test` 脚本。
-- 前端 `apps/web/**/*.test.{ts,tsx}`：Vitest + jsdom + Testing Library。
-  - `lib/api.test.ts`：并发去重、30 秒缓存、过期重取、写后清缓存、401 清缓存、ApiError 解析
+- 前端 `apps/web/**/*.test.{ts,tsx}`（12 条）：Vitest + jsdom + Testing Library。
+  - `lib/api.test.ts`：`credentials: 'include'` / `cache: 'no-store'`、204 不解析、ApiError 带 code、校验数组消息拼接
+  - `lib/queries.test.ts`：`usersQueryPath` 分页/搜索/角色参数拼接与编码
   - `lib/schemas.test.ts`：Zod 表单规则与中文提示
-  - `app/login/page.test.tsx`：空提交显示校验提示、提交成功带 `credentials: 'include'` 并跳转
+  - `app/login/page.test.tsx`：空提交显示校验提示、提交成功带 Cookie 调登录并跳转
+- 共享包 `packages/shared` 在 dev/lint/test 前会自动 `tsc` 构建出 `dist`（根脚本与各包 `predev`/`pretest` 已处理）；改完共享类型记得跑 `pnpm --filter @admin-lab/shared build`。
 
 ## 学习路线建议
 
 1. 换成 PostgreSQL（用 Docker 跑库，改 Prisma provider 和 DATABASE_URL 后重新生成迁移）
-2. 加 RolesGuard + `@Roles()` 做基于角色的权限控制（目前只校验登录，不校验角色）
-3. 服务端数据改用 React Query / SWR，统一缓存与刷新状态
-4. 把前后端共享类型抽成独立包，或由 OpenAPI 生成
+2. 登录加 refresh token，或把角色权限细化到接口/字段级
+3. 由 OpenAPI 生成接口文档与前端类型（进一步替代手写契约）
+4. 补 Playwright E2E，覆盖登录 → 用户管理增删改查主流程

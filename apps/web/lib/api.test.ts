@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch, clearApiCache } from './api';
+import { ApiError, apiFetch } from './api';
 
 function mockResponse(status: number, body?: unknown): Response {
   return {
@@ -12,14 +12,12 @@ function mockResponse(status: number, body?: unknown): Response {
 const fetchMock = vi.fn();
 
 beforeEach(() => {
-  clearApiCache();
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.useRealTimers();
 });
 
 describe('apiFetch', () => {
@@ -27,81 +25,16 @@ describe('apiFetch', () => {
     fetchMock.mockResolvedValueOnce(mockResponse(200, { ok: 1 }));
     await apiFetch('/users');
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3001/users');
     expect(init.credentials).toBe('include');
     expect(init.cache).toBe('no-store');
   });
 
-  it('并发相同的 GET 只发一次请求（StrictMode 去重）', async () => {
-    let resolveFetch!: (value: Response) => void;
-    fetchMock.mockImplementationOnce(
-      () =>
-        new Promise<Response>((resolve) => {
-          resolveFetch = resolve;
-        }),
-    );
-    const first = apiFetch<{ items: number[] }>('/users?page=1');
-    const second = apiFetch<{ items: number[] }>('/users?page=1');
-    resolveFetch(mockResponse(200, { items: [1, 2] }));
-    const [a, b] = await Promise.all([first, second]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(a).toEqual({ items: [1, 2] });
-    expect(b).toBe(a);
-  });
-
-  it('30 秒内重复 GET 命中内存缓存，不再发请求', async () => {
-    fetchMock.mockResolvedValueOnce(mockResponse(200, [{ id: 1 }]));
-    const first = await apiFetch('/users');
-    const second = await apiFetch('/users');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(second).toEqual(first);
-  });
-
-  it('超过 30 秒缓存过期后会重新请求', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
-    fetchMock.mockResolvedValueOnce(mockResponse(200, []));
-    fetchMock.mockResolvedValueOnce(mockResponse(200, []));
-    await apiFetch('/users');
-    vi.advanceTimersByTime(30_001);
-    await apiFetch('/users');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('写操作成功后清空 GET 缓存', async () => {
-    fetchMock.mockResolvedValueOnce(mockResponse(200, [{ id: 1 }]));
-    await apiFetch('/users');
-
-    fetchMock.mockResolvedValueOnce(mockResponse(201, { id: 2 }));
-    await apiFetch('/users', { method: 'POST', body: JSON.stringify({}) });
-
-    fetchMock.mockResolvedValueOnce(
-      mockResponse(200, [{ id: 1 }, { id: 2 }]),
-    );
-    const fresh = await apiFetch<{ id: number }[]>('/users');
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fresh).toHaveLength(2);
-  });
-
-  it('遇到 401 时清空缓存', async () => {
-    fetchMock.mockResolvedValueOnce(mockResponse(200, [{ id: 1 }]));
-    await apiFetch('/users');
-
-    fetchMock.mockResolvedValueOnce(
-      mockResponse(401, {
-        code: 'TOKEN_INVALID',
-        message: '登录已过期，请重新登录',
-        statusCode: 401,
-      }),
-    );
-    await expect(apiFetch('/auth/profile')).rejects.toMatchObject({
-      status: 401,
-      code: 'TOKEN_INVALID',
-    });
-
-    fetchMock.mockResolvedValueOnce(mockResponse(200, []));
-    await apiFetch('/users');
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+  it('204 响应直接返回 undefined，不解析 JSON', async () => {
+    fetchMock.mockResolvedValueOnce(mockResponse(204));
+    const result = await apiFetch('/users/1', { method: 'DELETE' });
+    expect(result).toBeUndefined();
   });
 
   it('失败时抛出 ApiError，带上后端 code 与 message', async () => {
@@ -121,6 +54,21 @@ describe('apiFetch', () => {
       status: 409,
       code: 'USERNAME_TAKEN',
       message: '用户名已存在',
+    });
+  });
+
+  it('校验失败的数组消息会拼接成一条提示', async () => {
+    fetchMock.mockResolvedValueOnce(
+      mockResponse(400, {
+        code: 'VALIDATION_FAILED',
+        message: ['page 最小为 1', '角色不合法'],
+        statusCode: 400,
+      }),
+    );
+    await expect(apiFetch('/users?page=0')).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      message: 'page 最小为 1；角色不合法',
     });
   });
 });

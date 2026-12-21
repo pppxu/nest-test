@@ -7,7 +7,7 @@ import { HttpStatus } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { ApiException } from '../common/api-exception';
-import { ERROR_CODES } from '../common/error-codes';
+import { ERROR_CODES } from '@admin-lab/shared';
 import { AUTH_COOKIE_NAME } from './auth.constants';
 import { JwtPayload } from './jwt-payload';
 

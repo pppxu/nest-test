@@ -1,74 +1,68 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { apiFetch } from '@/lib/api';
-import type { Health, UserStats } from '@/lib/types';
+import { Alert, Card, Col, List, Row, Statistic, Typography } from 'antd';
+import { useHealth, useUserStats } from '@/lib/queries';
+
+const PRACTICE_TIPS = [
+  '用 Docker 跑 PostgreSQL，把数据库从 SQLite 迁过去',
+  '给登录加上 refresh token / 更细粒度的权限点',
+  '补前端组件测试与 Playwright E2E，覆盖登录与用户管理主流程',
+  '由 OpenAPI 生成接口文档与类型，进一步减少手写契约',
+];
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState<UserStats>({
-    total: 0,
-    admin: 0,
-    editor: 0,
-    viewer: 0,
-  });
-  const [health, setHealth] = useState<Health | null>(null);
-  const [error, setError] = useState('');
+  const statsQuery = useUserStats();
+  const healthQuery = useHealth();
+  const stats = statsQuery.data;
 
-  useEffect(() => {
-    // 聚合接口一次拿到全部统计，避免之前 4 次分页查询
-    Promise.all([apiFetch<UserStats>('/users/stats'), apiFetch<Health>('/health')])
-      .then(([statsData, healthInfo]) => {
-        setStats(statsData);
-        setHealth(healthInfo);
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : '加载失败');
-      });
-  }, []);
+  const errorMessage =
+    statsQuery.error instanceof Error
+      ? statsQuery.error.message
+      : healthQuery.error instanceof Error
+        ? healthQuery.error.message
+        : '';
+
+  const cards = [
+    { title: '用户总数', value: stats?.total },
+    { title: '管理员', value: stats?.admin },
+    { title: '编辑', value: stats?.editor },
+    { title: '访客', value: stats?.viewer },
+  ];
 
   return (
-    <div className="stack">
-      <section className="stat-grid">
-        <article className="stat-card">
-          <span className="stat-label">用户总数</span>
-          <strong className="stat-value">{stats.total}</strong>
-        </article>
-        <article className="stat-card">
-          <span className="stat-label">管理员</span>
-          <strong className="stat-value">{stats.admin}</strong>
-        </article>
-        <article className="stat-card">
-          <span className="stat-label">编辑</span>
-          <strong className="stat-value">{stats.editor}</strong>
-        </article>
-        <article className="stat-card">
-          <span className="stat-label">访客</span>
-          <strong className="stat-value">{stats.viewer}</strong>
-        </article>
-      </section>
+    <>
+      <Row gutter={[16, 16]}>
+        {cards.map((card) => (
+          <Col key={card.title} xs={12} md={6}>
+            <Card loading={statsQuery.isPending}>
+              <Statistic title={card.title} value={card.value ?? 0} />
+            </Card>
+          </Col>
+        ))}
+      </Row>
 
-      <section className="panel">
-        <h2 className="panel-title">接口状态</h2>
-        {error ? (
-          <p className="error">{error}</p>
-        ) : health ? (
-          <p className="status-ok">
-            API 正常 · 最近检查 {new Date(health.time).toLocaleString('zh-CN')}
-          </p>
+      <Card title="接口状态">
+        {errorMessage ? (
+          <Alert type="error" showIcon title={errorMessage} />
+        ) : healthQuery.data ? (
+          <Alert
+            type="success"
+            showIcon
+            title={`API 正常 · 最近检查 ${new Date(healthQuery.data.time).toLocaleString('zh-CN')}`}
+          />
         ) : (
-          <p className="muted">检查中…</p>
+          <Typography.Text type="secondary">检查中…</Typography.Text>
         )}
-      </section>
+      </Card>
 
-      <section className="panel">
-        <h2 className="panel-title">练习路线</h2>
-        <ul className="tips">
-          <li>用 Docker 跑 PostgreSQL，把数据库从 SQLite 迁过去</li>
-          <li>加基于角色的权限守卫（RolesGuard），限制 editor/viewer 的写操作</li>
-          <li>服务端数据改用 React Query / SWR，统一加载与刷新策略</li>
-          <li>把前后端共享类型抽成独立包，或由 OpenAPI 生成</li>
-        </ul>
-      </section>
-    </div>
+      <Card title="练习路线">
+        <List
+          size="small"
+          split={false}
+          dataSource={PRACTICE_TIPS}
+          renderItem={(item) => <List.Item>· {item}</List.Item>}
+        />
+      </Card>
+    </>
   );
 }

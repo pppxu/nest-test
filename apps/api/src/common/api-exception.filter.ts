@@ -7,12 +7,14 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiException } from './api-exception';
-import { ERROR_CODES } from './error-codes';
+import { ERROR_CODES } from '@admin-lab/shared';
 
 function defaultCodeForStatus(status: number): string {
   switch (status) {
     case HttpStatus.BAD_REQUEST:
       return ERROR_CODES.BAD_REQUEST;
+    case HttpStatus.FORBIDDEN:
+      return ERROR_CODES.FORBIDDEN;
     case HttpStatus.NOT_FOUND:
       return ERROR_CODES.NOT_FOUND;
     case HttpStatus.INTERNAL_SERVER_ERROR:
