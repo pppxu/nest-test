@@ -73,7 +73,10 @@ pnpm dev:api
 | `pnpm test` | 运行全部测试（后端 e2e + 前端 Vitest） |
 | `pnpm --filter api test` | 仅后端 e2e（自动重建独立测试库 `dev.test.db`，不动 `dev.db`） |
 | `pnpm --filter web test` | 仅前端 Vitest |
-| `pnpm e2e` | Playwright 浏览器端到端测试（独立端口 3100/3101 + 测试库 `dev.e2e.db`，自动构建并拉起前后端） |
+| `pnpm e2e` | Playwright 端到端测试（无头 Chromium，自动构建 + 重建 `dev.e2e.db` + 拉起 3100/3101） |
+| `pnpm e2e:headed` | 同上，但弹出真实 Chromium 窗口，可看到自动点击/输入 |
+| `pnpm e2e:ui` | 同上，打开 Playwright UI 模式（回放步骤、时间旅行、查选择器） |
+| `pnpm e2e:debug` | 同上，单步暂停 + Inspector 调试 |
 | `pnpm --filter api db:migrate` | 生成并应用数据库迁移 |
 | `pnpm --filter api db:seed` | 写入演示账号（已存在不覆盖） |
 | `pnpm db:view` | 浏览器查看 SQLite（http://127.0.0.1:4000） |
@@ -155,6 +158,10 @@ pnpm dev:api
   - 首次使用需 `pnpm exec playwright install chromium` 下载浏览器；失败截图/trace 在 `test-results/`（已 gitignore）。
   - 注意：`pnpm e2e` 会以 3101 的 API 地址重新构建 `apps/web/.next`（`next dev` 用 `.next/dev` 不受影响；若之后要默认端口跑 `next start`，先重新 `pnpm build`）；e2e 中的 `nest build` 会清空 `apps/api/dist`，正在跑的 `dev:api` watcher 可能需要重启。
   - 环境标识：`NODE_ENV` 交给 Next 自己管理，不在 shell 全局 export；业务环境用 `APP_ENV`（后端判断 Cookie 是否 Secure）与 `NEXT_PUBLIC_APP_ENV`（仪表盘显示）。Playwright 的 API webServer 显式传 `APP_ENV=development`，保证 http 下 Cookie 不带 Secure。
+  - **headed 与 `pnpm e2e` 的区别**：两者跑的是同一套构建、同一测试库、同一批用例，唯一区别是浏览器是否显示——`pnpm e2e` 用 headless Chromium（无窗口、约 8s）；`pnpm e2e:headed` 弹出真实窗口（能看到自动操作，约 9~10s），适合本地演示/排错。注意不带 `e2e:prepare` 的 `pnpm exec playwright test --headed` 只是复用上次构建产物和测试库（数据不重置），推荐用 `pnpm e2e:headed`。
+  - 失败时会自动留截图/`trace.zip` 到 `test-results/`；回放：`pnpm exec playwright show-trace test-results/<目录>/trace.zip`。想看每次用例的 trace 可临时把 `playwright.config.ts` 的 `trace` 改为 `'on'`。
+  - 稳定度自检：`pnpm exec playwright test --repeat-each=3`（需先跑过一次 `pnpm e2e` 准备好产物与库）。
+  - 常见问题：① `next build` 报 `non-standard NODE_ENV` → shell 里残留 `NODE_ENV=development`（旧终端或 IDE 进程继承），执行 `unset NODE_ENV` 或新开终端，`.zshrc` 已加 `unset NODE_ENV` 兜底；② 退出登录用例偶发 `net::ERR_ABORTED` → 客户端 `router.replace` 还没收尾就立刻 `page.goto` 的竞态，用例已等登录页渲染后再跳；③ 跑完 `pnpm e2e` 后开发用的 API 挂了 → e2e 的 `nest build` 清空了 `dist`，重启 `pnpm dev`（或 `dev:api`）即可。
 
 ## 学习路线建议
 

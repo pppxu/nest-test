@@ -94,6 +94,8 @@ test.describe('Admin Lab E2E', () => {
 
     await page.getByRole('button', { name: /退\s*出/ }).click();
     await expect(page).toHaveURL(/\/login$/);
+    // 客户端 router.replace 还在收尾时立刻整页 goto 会被 Chromium 中断（net::ERR_ABORTED），等登录页真正渲染完再跳
+    await expect(page.getByRole('button', { name: /登\s*录/ })).toBeVisible();
 
     await page.goto('/dashboard');
     await expect(page).toHaveURL(/\/login$/);
