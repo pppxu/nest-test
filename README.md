@@ -73,6 +73,7 @@ pnpm dev:api
 | `pnpm test` | 运行全部测试（后端 e2e + 前端 Vitest） |
 | `pnpm --filter api test` | 仅后端 e2e（自动重建独立测试库 `dev.test.db`，不动 `dev.db`） |
 | `pnpm --filter web test` | 仅前端 Vitest |
+| `pnpm e2e` | Playwright 浏览器端到端测试（独立端口 3100/3101 + 测试库 `dev.e2e.db`，自动构建并拉起前后端） |
 | `pnpm --filter api db:migrate` | 生成并应用数据库迁移 |
 | `pnpm --filter api db:seed` | 写入演示账号（已存在不覆盖） |
 | `pnpm db:view` | 浏览器查看 SQLite（http://127.0.0.1:4000） |
@@ -144,10 +145,16 @@ pnpm dev:api
   - `lib/schemas.test.ts`：Zod 表单规则与中文提示
   - `app/login/page.test.tsx`：空提交显示校验提示、提交成功带 Cookie 调登录并跳转
 - 共享包 `packages/shared` 在 dev/lint/test 前会自动 `tsc` 构建出 `dist`（根脚本与各包 `predev`/`pretest` 已处理）；改完共享类型记得跑 `pnpm --filter @admin-lab/shared build`。
+- 浏览器 E2E `e2e/admin-lab.spec.ts`（5 条）：`@playwright/test`，真 Chromium 走完整链路（浏览器 → Next → API → SQLite）。
+  - `pnpm e2e` 流程：构建 shared/api/web（前端带 `NEXT_PUBLIC_API_URL=http://localhost:3101`）→ `e2e/prepare-db.mjs` 重建并 seed 独立测试库 `apps/api/dev.e2e.db` → Playwright 按 `playwright.config.ts` 的 `webServer` 自动拉起 API(3101, `node apps/api/dist/main.js`) 和 Web(3100, `next start`) → 跑用例 → 自动关闭。
+  - 用 3100/3101 是为了不和本地正在跑的 `pnpm dev`（3000/3001 + `dev.db`）冲突；`dev.e2e.db` 已 gitignore。
+  - 用例：未登录重定向、密码错误提示、admin 登录并完成新增/编辑/删除、editor 只读界面、退出后不可再访问。
+  - 首次使用需 `pnpm exec playwright install chromium` 下载浏览器；失败截图/trace 在 `test-results/`（已 gitignore）。
+  - 注意：`pnpm e2e` 会以 3101 的 API 地址重新构建 `apps/web/.next`（`next dev` 用 `.next/dev` 不受影响；若之后要默认端口跑 `next start`，先重新 `pnpm build`）；e2e 中的 `nest build` 会清空 `apps/api/dist`，正在跑的 `dev:api` watcher 可能需要重启。
 
 ## 学习路线建议
 
 1. 换成 PostgreSQL（用 Docker 跑库，改 Prisma provider 和 DATABASE_URL 后重新生成迁移）
 2. 登录加 refresh token，或把角色权限细化到接口/字段级
 3. 由 OpenAPI 生成接口文档与前端类型（进一步替代手写契约）
-4. 补 Playwright E2E，覆盖登录 → 用户管理增删改查主流程
+4. 接入 CI（GitHub Actions）：push 时自动跑 `pnpm lint`、`pnpm test`、`pnpm e2e`

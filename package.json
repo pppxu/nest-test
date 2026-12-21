@@ -9,9 +9,11 @@
     "db:view": "npx -y sqlite-dashboard --port 4000 apps/api/dev.db",
     "build": "pnpm -r build",
     "lint": "pnpm --filter @admin-lab/shared build && pnpm -r lint",
-    "test": "pnpm --filter @admin-lab/shared build && pnpm -r test"
+    "test": "pnpm --filter @admin-lab/shared build && pnpm -r test",
+    "e2e": "pnpm --filter @admin-lab/shared build && pnpm --filter api build && NEXT_PUBLIC_API_URL=http://localhost:3101 pnpm --filter web build && node e2e/prepare-db.mjs && playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "concurrently": "^10.1.0"
   }
 }

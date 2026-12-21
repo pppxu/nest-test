@@ -1,0 +1,103 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+// 先全选清空再逐字输入：antd 受控密码框上直接 fill 会与默认值叠加（admin123 → admin123demo123）
+async function fillField(page: Page, locator: Locator, value: string) {
+  await locator.click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.press('Backspace');
+  await locator.pressSequentially(value);
+}
+
+async function login(page: Page, username: string, password: string) {
+  await page.goto('/login', { waitUntil: 'networkidle' });
+  await fillField(page, page.getByLabel(/用户名/), username);
+  await fillField(page, page.getByLabel(/密码/), password);
+  await page.getByRole('button', { name: /登\s*录/ }).click();
+}
+
+test.describe('Admin Lab E2E', () => {
+  test('未登录访问后台页面会被重定向到登录页', async ({ page }) => {
+    await page.goto('/dashboard');
+    await expect(page).toHaveURL(/\/login$/);
+
+    await page.goto('/users');
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('密码错误时停留在登录页并显示后端错误提示', async ({ page }) => {
+    await page.goto('/login', { waitUntil: 'networkidle' });
+    await fillField(page, page.getByLabel(/密码/), 'wrong-password');
+    await page.getByRole('button', { name: /登\s*录/ }).click();
+
+    await expect(page.getByText('用户名或密码错误')).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('管理员登录后可完成新增、编辑、删除用户的完整流程', async ({ page }) => {
+    await login(page, 'admin', 'admin123');
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    // 仪表盘统计加载完成（e2e 库初始 3 个种子用户）
+    const totalCard = page.locator('.ant-statistic').filter({ hasText: '用户总数' });
+    await expect(totalCard).toContainText('3');
+
+    // 通过侧边栏菜单进入用户管理
+    await page.getByRole('link', { name: '用户管理' }).click();
+    await expect(page).toHaveURL(/\/users$/);
+    await expect(page.getByRole('cell', { name: 'admin', exact: true })).toBeVisible();
+
+    // 新增用户
+    await page.getByPlaceholder('至少 3 个字符').fill('e2e_user');
+    await page.getByPlaceholder('显示名称').fill('E2E 用户');
+    await page.getByPlaceholder('至少 6 个字符').fill('e2e12345');
+    await page.getByRole('button', { name: '新增用户' }).click();
+    await expect(
+      page.getByRole('cell', { name: 'e2e_user', exact: true }),
+    ).toBeVisible();
+
+    // 编辑姓名（弹窗）
+    const row = page.getByRole('row').filter({ hasText: 'e2e_user' });
+    await row.getByRole('button', { name: /编\s*辑/ }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('textbox').first().fill('E2E 改名');
+    await modal.getByRole('button', { name: /保\s*存/ }).click();
+    await expect(
+      page.getByRole('cell', { name: 'E2E 改名', exact: true }),
+    ).toBeVisible();
+
+    // 删除用户（Popconfirm 二次确认）
+    const rowAfterEdit = page.getByRole('row').filter({ hasText: 'e2e_user' });
+    await rowAfterEdit.getByRole('button', { name: /删\s*除/ }).click();
+    await page
+      .locator('.ant-popover')
+      .filter({ hasText: '确定删除用户' })
+      .getByRole('button', { name: /删\s*除/ })
+      .click();
+    await expect(
+      page.getByRole('cell', { name: 'e2e_user', exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test('editor 登录后只读：看不到写操作入口', async ({ page }) => {
+    await login(page, 'editor', 'demo123');
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    await page.goto('/users');
+    await expect(page.getByText('仅可查看用户列表')).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'admin', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '新增用户' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /编\s*辑/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /删\s*除/ })).toHaveCount(0);
+  });
+
+  test('退出登录后回到登录页，且无法再直接访问后台', async ({ page }) => {
+    await login(page, 'admin', 'admin123');
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    await page.getByRole('button', { name: /退\s*出/ }).click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await page.goto('/dashboard');
+    await expect(page).toHaveURL(/\/login$/);
+  });
+});

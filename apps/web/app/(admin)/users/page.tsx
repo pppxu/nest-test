@@ -11,14 +11,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Alert,
   App as AntdApp,
+  Avatar,
   Button,
   Card,
-  Col,
   Form,
   Input,
   Modal,
   Popconfirm,
-  Row,
   Select,
   Space,
   Table,
@@ -27,6 +26,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
+import CardTitle from '@/components/card-title';
 import {
   useCreateUser,
   useDeleteUser,
@@ -54,9 +54,10 @@ const ROLE_OPTIONS = (
   Object.entries(ROLE_LABELS) as [UserRole, string][]
 ).map(([value, label]) => ({ value, label }));
 
+// 与仪表盘「用户角色分布」的占比条使用同一套颜色
 const ROLE_TAG_COLORS: Record<UserRole, string> = {
-  admin: 'blue',
-  editor: 'green',
+  admin: '#1E40AF',
+  editor: '#3B82F6',
   viewer: 'default',
 };
 
@@ -103,12 +104,26 @@ export default function UsersPage() {
     defaultValues: EMPTY_CREATE,
   });
   const [createError, setCreateError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+
+  function openCreate() {
+    setCreateError('');
+    resetCreate(EMPTY_CREATE);
+    setCreateOpen(true);
+  }
+
+  function closeCreate() {
+    if (!createState.isSubmitting) {
+      setCreateOpen(false);
+    }
+  }
 
   async function onCreate(values: CreateUserFormValues) {
     setCreateError('');
     try {
       await createMutation.mutateAsync(values);
       resetCreate(EMPTY_CREATE);
+      setCreateOpen(false);
       setFilter((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
       message.success('新增用户成功');
     } catch (err) {
@@ -180,7 +195,19 @@ export default function UsersPage() {
   }
 
   const columns: ColumnsType<User> = [
-    { title: '用户名', dataIndex: 'username', key: 'username' },
+    {
+      title: '用户名',
+      dataIndex: 'username',
+      key: 'username',
+      render: (_, user) => (
+        <Space size={8}>
+          <Avatar size={22} className="table-avatar">
+            {(user.name || user.username).trim().charAt(0)}
+          </Avatar>
+          {user.username}
+        </Space>
+      ),
+    },
     { title: '姓名', dataIndex: 'name', key: 'name' },
     {
       title: '角色',
@@ -235,111 +262,40 @@ export default function UsersPage() {
 
   return (
     <>
-      {isAdmin ? (
-        <Card title="新增用户">
-          <form onSubmit={handleCreateSubmit(onCreate)} noValidate>
-            <Row gutter={[16, 0]} align="bottom">
-              <Col xs={24} sm={12} lg={5}>
-                <Controller
-                  control={createControl}
-                  name="username"
-                  render={({ field, fieldState }) => (
-                    <Form.Item
-                      label="用户名"
-                      validateStatus={fieldState.error ? 'error' : undefined}
-                      help={fieldState.error?.message}
-                    >
-                      <Input {...field} placeholder="至少 3 个字符" />
-                    </Form.Item>
-                  )}
-                />
-              </Col>
-              <Col xs={24} sm={12} lg={5}>
-                <Controller
-                  control={createControl}
-                  name="name"
-                  render={({ field, fieldState }) => (
-                    <Form.Item
-                      label="姓名"
-                      validateStatus={fieldState.error ? 'error' : undefined}
-                      help={fieldState.error?.message}
-                    >
-                      <Input {...field} placeholder="显示名称" />
-                    </Form.Item>
-                  )}
-                />
-              </Col>
-              <Col xs={24} sm={12} lg={5}>
-                <Controller
-                  control={createControl}
-                  name="password"
-                  render={({ field, fieldState }) => (
-                    <Form.Item
-                      label="密码"
-                      validateStatus={fieldState.error ? 'error' : undefined}
-                      help={fieldState.error?.message}
-                    >
-                      <Input.Password
-                        {...field}
-                        placeholder="至少 6 个字符"
-                        autoComplete="new-password"
-                      />
-                    </Form.Item>
-                  )}
-                />
-              </Col>
-              <Col xs={24} sm={12} lg={5}>
-                <Controller
-                  control={createControl}
-                  name="role"
-                  render={({ field, fieldState }) => (
-                    <Form.Item
-                      label="角色"
-                      validateStatus={fieldState.error ? 'error' : undefined}
-                      help={fieldState.error?.message}
-                    >
-                      <Select {...field} options={ROLE_OPTIONS} />
-                    </Form.Item>
-                  )}
-                />
-              </Col>
-              <Col xs={24} sm={12} lg={4}>
-                <Form.Item label=" " colon={false}>
-                  <Button
-                    type="primary"
-                    htmlType="submit"
-                    icon={<PlusOutlined />}
-                    loading={createState.isSubmitting}
-                    block
-                  >
-                    新增用户
-                  </Button>
-                </Form.Item>
-              </Col>
-            </Row>
-            {createError && <Alert type="error" showIcon title={createError} />}
-          </form>
-        </Card>
-      ) : (
-        !profileQuery.isPending && (
-          <Alert
-            type="info"
-            showIcon
-            title={`当前角色为「${ROLE_LABELS[profileQuery.data?.role ?? 'viewer']}」，仅可查看用户列表；新增、编辑、删除需要管理员权限`}
-          />
-        )
+      {!isAdmin && !profileQuery.isPending && (
+        <Alert
+          type="info"
+          showIcon
+          title={`当前角色为「${ROLE_LABELS[profileQuery.data?.role ?? 'viewer']}」，仅可查看用户列表；新增、编辑、删除需要管理员权限`}
+        />
       )}
 
       <Card
-        title="用户列表"
+        title={
+          <CardTitle
+            title="用户列表"
+            subtitle="支持按用户名或姓名搜索，并按角色筛选"
+          />
+        }
         extra={
-          <Button
-            icon={<ReloadOutlined />}
-            loading={usersQuery.isFetching}
-            onClick={() => void usersQuery.refetch()}
-          >
-            刷新
-          </Button>
+          <Space>
+            {isAdmin && (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={openCreate}
+              >
+                新增用户
+              </Button>
+            )}
+            <Button
+              icon={<ReloadOutlined />}
+              loading={usersQuery.isFetching}
+              onClick={() => void usersQuery.refetch()}
+            >
+              刷新
+            </Button>
+          </Space>
         }
       >
         <Space wrap style={{ marginBottom: 16 }}>
@@ -382,6 +338,7 @@ export default function UsersPage() {
 
         <Table<User>
           rowKey="id"
+          size="middle"
           columns={columns}
           dataSource={usersQuery.data?.items ?? []}
           loading={usersQuery.isFetching}
@@ -405,6 +362,7 @@ export default function UsersPage() {
         footer={null}
       >
         <form onSubmit={handleEditSubmit(onEdit)} noValidate>
+          <Form layout="vertical" component={false}>
           <Controller
             control={editControl}
             name="name"
@@ -472,6 +430,91 @@ export default function UsersPage() {
               保存
             </Button>
           </Space>
+          </Form>
+        </form>
+      </Modal>
+
+      <Modal open={createOpen} title="新增用户" onCancel={closeCreate} footer={null}>
+        <form onSubmit={handleCreateSubmit(onCreate)} noValidate>
+          <Form layout="vertical" component={false}>
+            <Controller
+              control={createControl}
+              name="username"
+              render={({ field, fieldState }) => (
+                <Form.Item
+                  label="用户名"
+                  validateStatus={fieldState.error ? 'error' : undefined}
+                  help={fieldState.error?.message}
+                >
+                  <Input {...field} placeholder="登录账号，至少 3 个字符" />
+                </Form.Item>
+              )}
+            />
+            <Controller
+              control={createControl}
+              name="name"
+              render={({ field, fieldState }) => (
+                <Form.Item
+                  label="姓名"
+                  validateStatus={fieldState.error ? 'error' : undefined}
+                  help={fieldState.error?.message}
+                >
+                  <Input {...field} placeholder="显示名称" />
+                </Form.Item>
+              )}
+            />
+            <Controller
+              control={createControl}
+              name="password"
+              render={({ field, fieldState }) => (
+                <Form.Item
+                  label="密码"
+                  validateStatus={fieldState.error ? 'error' : undefined}
+                  help={fieldState.error?.message}
+                >
+                  <Input.Password
+                    {...field}
+                    placeholder="至少 6 个字符"
+                    autoComplete="new-password"
+                  />
+                </Form.Item>
+              )}
+            />
+            <Controller
+              control={createControl}
+              name="role"
+              render={({ field, fieldState }) => (
+                <Form.Item
+                  label="角色"
+                  validateStatus={fieldState.error ? 'error' : undefined}
+                  help={fieldState.error?.message}
+                >
+                  <Select {...field} options={ROLE_OPTIONS} />
+                </Form.Item>
+              )}
+            />
+            {createError && (
+              <Alert
+                type="error"
+                showIcon
+                title={createError}
+                style={{ marginBottom: 16 }}
+              />
+            )}
+            <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Button onClick={closeCreate} disabled={createState.isSubmitting}>
+                取消
+              </Button>
+              <Button
+                type="primary"
+                htmlType="submit"
+                icon={<PlusOutlined />}
+                loading={createState.isSubmitting}
+              >
+                新增用户
+              </Button>
+            </Space>
+          </Form>
         </form>
       </Modal>
     </>

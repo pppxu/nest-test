@@ -3,9 +3,44 @@
 import { AntdRegistry } from '@ant-design/nextjs-registry';
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp, ConfigProvider } from 'antd';
+import type { ThemeConfig } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { useState } from 'react';
 import { ApiError, apiFetch } from '@/lib/api';
+
+// 设计令牌（Data-Dense Dashboard 风格）：globals.css 里的 :root 变量与此处保持同一套色板
+const themeConfig: ThemeConfig = {
+  token: {
+    colorPrimary: '#1E40AF',
+    colorInfo: '#1E40AF',
+    colorSuccess: '#15803D',
+    colorWarning: '#B45309',
+    colorError: '#DC2626',
+    colorTextBase: '#0F172A',
+    colorBgLayout: '#F8FAFC',
+    colorBorderSecondary: '#E2E8F0',
+    borderRadius: 8,
+    fontSize: 14,
+    fontFamily:
+      "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif",
+  },
+  components: {
+    Layout: {
+      siderBg: '#0F172A',
+      headerBg: '#FFFFFF',
+      bodyBg: '#F8FAFC',
+    },
+    Menu: {
+      darkItemBg: 'transparent',
+      darkItemColor: '#CBD5E1',
+      darkItemHoverBg: 'rgba(148, 163, 184, 0.12)',
+      darkItemSelectedBg: 'rgba(59, 130, 246, 0.16)',
+      darkItemSelectedColor: '#FFFFFF',
+      itemBorderRadius: 8,
+      itemHeight: 44,
+    },
+  },
+};
 
 let redirectingToLogin = false;
 
@@ -55,7 +90,7 @@ export default function Providers({
 
   return (
     <AntdRegistry>
-      <ConfigProvider locale={zhCN}>
+      <ConfigProvider locale={zhCN} theme={themeConfig}>
         <AntdApp>
           <QueryClientProvider client={queryClient}>
             {children}
