@@ -161,7 +161,7 @@ pnpm dev:api
   - **headed 与 `pnpm e2e` 的区别**：两者跑的是同一套构建、同一测试库、同一批用例，唯一区别是浏览器是否显示——`pnpm e2e` 用 headless Chromium（无窗口、约 8s）；`pnpm e2e:headed` 弹出真实窗口（能看到自动操作，约 9~10s），适合本地演示/排错。注意不带 `e2e:prepare` 的 `pnpm exec playwright test --headed` 只是复用上次构建产物和测试库（数据不重置），推荐用 `pnpm e2e:headed`。
   - 失败时会自动留截图/`trace.zip` 到 `test-results/`；回放：`pnpm exec playwright show-trace test-results/<目录>/trace.zip`。想看每次用例的 trace 可临时把 `playwright.config.ts` 的 `trace` 改为 `'on'`。
   - 稳定度自检：`pnpm exec playwright test --repeat-each=3`（需先跑过一次 `pnpm e2e` 准备好产物与库）。
-  - 常见问题：① `next build` 报 `non-standard NODE_ENV` → shell 里残留 `NODE_ENV=development`（旧终端或 IDE 进程继承），执行 `unset NODE_ENV` 或新开终端，`.zshrc` 已加 `unset NODE_ENV` 兜底；② 退出登录用例偶发 `net::ERR_ABORTED` → 客户端 `router.replace` 还没收尾就立刻 `page.goto` 的竞态，用例已等登录页渲染后再跳；③ 跑完 `pnpm e2e` 后开发用的 API 挂了 → e2e 的 `nest build` 清空了 `dist`，重启 `pnpm dev`（或 `dev:api`）即可。
+  - 常见问题：① `next build` 报 `non-standard NODE_ENV` → shell / IDE 进程里残留了 `NODE_ENV=development`。`~/.zshenv`（所有 zsh 都读，包括 IDE 任务运行器的 `zsh -l -c`）与 `~/.zshrc` 已加 `unset NODE_ENV` 兜底；已经开着的旧终端仍需手动 `unset NODE_ENV` 或新开，彻底干净可重启 IDE（IDE 进程自身的环境由启动时决定）；② 退出登录用例偶发 `net::ERR_ABORTED` → 客户端 `router.replace` 还没收尾就立刻 `page.goto` 的竞态，用例已等登录页渲染后再跳；③ 跑完 `pnpm e2e` 后开发用的 API 挂了 → e2e 的 `nest build` 清空了 `dist`，重启 `pnpm dev`（或 `dev:api`）即可。
 
 ## 学习路线建议
 
