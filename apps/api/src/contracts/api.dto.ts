@@ -1,8 +1,12 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  AUDIT_ACTIONS,
+  AUDIT_TARGET_TYPES,
   ERROR_CODES,
   PERMISSIONS,
   USER_ROLES,
+  type AuditAction,
+  type AuditTargetType,
   type ErrorCode,
   type Permission,
   type UserRole,
@@ -85,6 +89,63 @@ export class HealthDto {
 
   @ApiProperty({ type: String, format: 'date-time' })
   time: string;
+}
+
+export class AuditChangeDto {
+  @ApiProperty({ type: String, description: '变更字段名' })
+  field: string;
+
+  @ApiPropertyOptional({ type: String, description: '变更前的值（敏感字段不返回）' })
+  before?: string;
+
+  @ApiPropertyOptional({ type: String, description: '变更后的值（敏感字段不返回）' })
+  after?: string;
+
+  @ApiPropertyOptional({ type: Boolean, description: '敏感字段仅标记已变更，不记录内容' })
+  changed?: boolean;
+}
+
+export class AuditLogDto {
+  @ApiProperty({ type: Number, format: 'int32', minimum: 1 })
+  id: number;
+
+  @ApiProperty({ type: Number, format: 'int32', minimum: 1, description: '操作者用户 id 快照' })
+  actorId: number;
+
+  @ApiProperty({ type: String, description: '操作者用户名快照' })
+  actorUsername: string;
+
+  @ApiProperty({ enum: [...AUDIT_ACTIONS], enumName: 'AuditAction' })
+  action: AuditAction;
+
+  @ApiProperty({ enum: [...AUDIT_TARGET_TYPES], enumName: 'AuditTargetType' })
+  targetType: AuditTargetType;
+
+  @ApiProperty({ type: String, nullable: true, description: '操作对象标识（用户 id 等），会话类操作可为空' })
+  targetId: string | null;
+
+  @ApiProperty({ type: String, description: '操作对象可读名称快照' })
+  targetLabel: string;
+
+  @ApiProperty({ type: () => AuditChangeDto, isArray: true })
+  changes: AuditChangeDto[];
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  createdAt: Date;
+}
+
+export class PaginatedAuditLogsDto {
+  @ApiProperty({ type: () => AuditLogDto, isArray: true })
+  items: AuditLogDto[];
+
+  @ApiProperty({ type: Number, format: 'int32', minimum: 0 })
+  total: number;
+
+  @ApiProperty({ type: Number, format: 'int32', minimum: 1 })
+  page: number;
+
+  @ApiProperty({ type: Number, format: 'int32', minimum: 1, maximum: 100 })
+  pageSize: number;
 }
 
 export class ApiErrorDto {

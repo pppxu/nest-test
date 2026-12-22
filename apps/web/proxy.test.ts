@@ -9,6 +9,11 @@ describe('后台路由守卫', () => {
     const response = proxy(new NextRequest('http://localhost:3000/profile'));
     expect(response.headers.get('location')).toBe('http://localhost:3000/login');
   });
+  it('操作审计在守卫范围内，未登录跳转登录页', () => {
+    expect(config.matcher).toContain('/audit/:path*');
+    const response = proxy(new NextRequest('http://localhost:3000/audit'));
+    expect(response.headers.get('location')).toBe('http://localhost:3000/login');
+  });
   it('没有任何鉴权 Cookie 时跳转登录页', () => {
     const response = proxy(new NextRequest('http://localhost:3000/users'));
     expect(response.headers.get('location')).toBe('http://localhost:3000/login');

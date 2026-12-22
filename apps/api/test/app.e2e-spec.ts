@@ -13,9 +13,10 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash } from 'node:crypto';
 import {
-  AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME, PERMISSIONS, ROLE_PERMISSIONS,
+  AUDIT_ACTIONS, AUDIT_TARGET_TYPES, AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME, PERMISSIONS, ROLE_PERMISSIONS,
   USER_ROLES, type UserRole,
 } from '@admin-lab/shared';
+import { AuditController } from '../src/audit/audit.controller';
 import type { JwtPayload } from '../src/auth/jwt-payload';
 import { AppModule } from '../src/app.module';
 import { ApiExceptionFilter } from '../src/common/api-exception.filter';
@@ -51,6 +52,8 @@ describe('Admin Lab API (e2e)', () => {
   beforeEach(async () => {
     // 会话真实撤销后不能跨用例复用 Cookie；每例清理会话并重新登录。
     await prisma.authSession.deleteMany();
+    // 审计只追加，测试库每例清空以便精确断言数量与顺序
+    await prisma.auditLog.deleteMany();
     // 清理每个用例创建的测试用户，保证种子数据只有 admin/editor/viewer
     await prisma.user.deleteMany({
       where: { username: { startsWith: 'test_' } },
@@ -193,7 +196,7 @@ describe('Admin Lab API (e2e)', () => {
       const findUser = users.findByUsername.bind(users);
       const snapshot = jest.spyOn(users, 'findByUsername').mockImplementationOnce(async (username) => {
         const user = await findUser(username);
-        await users.update(user!.id, { password: 'changed123' });
+        await users.update({ id: user!.id, username: user!.username }, user!.id, { password: 'changed123' });
         return user;
       });
       try {
@@ -1207,6 +1210,422 @@ describe('Admin Lab API (e2e)', () => {
       const res = await request(app.getHttpServer()).get('/health').expect(200);
       expect(res.body.status).toBe('ok');
       expect(new Date(res.body.time).toISOString()).toBe(res.body.time);
+    });
+  });
+
+  describe('操作审计', () => {
+    function auditLogs(cookie: string, query: Record<string, string | number> = {}) {
+      return request(app.getHttpServer()).get('/audit-logs').set('Cookie', cookie).query(query);
+    }
+
+    function createUser(username: string, extra: Record<string, unknown> = {}) {
+      return request(app.getHttpServer()).post('/users').set('Cookie', adminCookie).send({
+        username,
+        name: '审计测试用户',
+        password: 'secret123',
+        role: 'viewer',
+        ...extra,
+      });
+    }
+
+    function updateUser(id: number, body: object, cookie = adminCookie) {
+      return request(app.getHttpServer()).patch(`/users/${id}`).set('Cookie', cookie).send(body);
+    }
+
+    it('未登录 401；editor/viewer 403；仅 admin 可查看', async () => {
+      const anonymous = await request(app.getHttpServer()).get('/audit-logs').expect(401);
+      expect(anonymous.body.code).toBe('AUTH_REQUIRED');
+
+      for (const username of ['editor', 'viewer'] as const) {
+        const cookie = cookies(await login(username, 'demo123').expect(200))[AUTH_COOKIE_NAME];
+        const res = await auditLogs(cookie).expect(403);
+        expect(res.body).toEqual({ code: 'FORBIDDEN', message: '没有权限执行该操作', statusCode: 403 });
+      }
+
+      const ok = await auditLogs(adminCookie).expect(200);
+      expect(ok.body).toEqual({ items: [], total: 0, page: 1, pageSize: 10 });
+    });
+
+    it('审计接口声明 audit:read 权限，仅 admin 角色拥有', () => {
+      const reflector = new Reflector();
+      expect(reflector.get(PERMISSIONS_KEY, AuditController.prototype.findAll)).toEqual(['audit:read']);
+      expect(ROLE_PERMISSIONS.admin).toContain('audit:read');
+      for (const role of ['editor', 'viewer'] as const) {
+        expect(ROLE_PERMISSIONS[role]).not.toContain('audit:read');
+      }
+    });
+
+    it('新增、修改、删除用户记录操作者、对象、时间与字段前后值，不记录密码或哈希', async () => {
+      const created = await createUser('test_audit_crud').expect(201);
+      const id = created.body.id as number;
+      const admin = await prisma.user.findUniqueOrThrow({ where: { username: 'admin' } });
+
+      const createLogs = await auditLogs(adminCookie).expect(200);
+      expect(createLogs.body).toMatchObject({ total: 1, page: 1, pageSize: 10 });
+      const createdEntry = createLogs.body.items[0];
+      expect(Object.keys(createdEntry).sort()).toEqual([
+        'action', 'actorId', 'actorUsername', 'changes', 'createdAt',
+        'id', 'targetId', 'targetLabel', 'targetType',
+      ]);
+      expect(createdEntry).toMatchObject({
+        actorId: admin.id,
+        actorUsername: 'admin',
+        action: 'user.create',
+        targetType: 'user',
+        targetId: String(id),
+        targetLabel: 'test_audit_crud',
+        changes: [
+          { field: 'username', after: 'test_audit_crud' },
+          { field: 'name', after: '审计测试用户' },
+          { field: 'role', after: 'viewer' },
+          { field: 'password', changed: true },
+        ],
+      });
+      expect(new Date(createdEntry.createdAt).toISOString()).toBe(createdEntry.createdAt);
+
+      await updateUser(id, { name: '审计改名', role: 'editor', password: 'newpass123' }).expect(200);
+      const updateLogs = await auditLogs(adminCookie).expect(200);
+      expect(updateLogs.body.total).toBe(2);
+      expect(updateLogs.body.items[0]).toMatchObject({
+        actorUsername: 'admin',
+        action: 'user.update',
+        targetType: 'user',
+        targetId: String(id),
+        targetLabel: 'test_audit_crud',
+        changes: [
+          { field: 'name', before: '审计测试用户', after: '审计改名' },
+          { field: 'role', before: 'viewer', after: 'editor' },
+          { field: 'password', changed: true },
+        ],
+      });
+
+      await request(app.getHttpServer()).delete(`/users/${id}`).set('Cookie', adminCookie).expect(204);
+      const deleteLogs = await auditLogs(adminCookie).expect(200);
+      expect(deleteLogs.body.total).toBe(3);
+      expect(deleteLogs.body.items[0]).toMatchObject({
+        actorUsername: 'admin',
+        action: 'user.delete',
+        targetType: 'user',
+        targetId: String(id),
+        targetLabel: 'test_audit_crud',
+        changes: [
+          { field: 'username', before: 'test_audit_crud' },
+          { field: 'name', before: '审计改名' },
+          { field: 'role', before: 'editor' },
+        ],
+      });
+      // 被删除用户不复存在，但审计记录不随之删除
+      expect(await prisma.user.findUnique({ where: { id } })).toBeNull();
+
+      const rows = await prisma.auditLog.findMany();
+      expect(rows).toHaveLength(3);
+      const raw = JSON.stringify(rows);
+      expect(raw).not.toContain('secret123');
+      expect(raw).not.toContain('newpass123');
+      expect(raw).not.toMatch(/\$2[aby]\$/);
+      expect(raw).not.toMatch(/passwordHash/i);
+      expect(JSON.stringify(deleteLogs.body)).not.toMatch(/secret123|newpass123|passwordHash/i);
+    });
+
+    it('无实际字段变化的更新与失败写操作不产生审计记录', async () => {
+      const created = await createUser('test_audit_noop').expect(201);
+      expect(await prisma.auditLog.count()).toBe(1);
+
+      await updateUser(created.body.id, { name: '审计测试用户' }).expect(200);
+      expect(await prisma.auditLog.count()).toBe(1);
+
+      const adminId = await getAdminId();
+      await updateUser(999999, { name: '不存在' }).expect(404);
+      await updateUser(adminId, { role: 'viewer' }).expect(400);
+      await updateUser(created.body.id, { name: '' }).expect(400);
+      await createUser('test_audit_noop').expect(409);
+      await request(app.getHttpServer()).delete(`/users/${adminId}`).set('Cookie', adminCookie).expect(400);
+      await request(app.getHttpServer()).delete('/users/999999').set('Cookie', adminCookie).expect(404);
+      const editorCookie = cookies(await login('editor', 'demo123').expect(200))[AUTH_COOKIE_NAME];
+      await updateUser(created.body.id, { name: '越权修改' }, editorCookie).expect(403);
+
+      expect(await prisma.auditLog.count()).toBe(1);
+      expect((await auditLogs(adminCookie).expect(200)).body.total).toBe(1);
+    });
+
+    it.each(USER_ROLES)('%s 个人中心改资料、改密与退出其他会话均记录且不泄露密码、哈希或令牌', async (role) => {
+      const user = await createTestUser(`test_audit_profile_${role}`, role);
+      await prisma.auditLog.deleteMany();
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const otherPair = cookies(await login(user.username, 'test123').expect(200));
+
+      // 姓名未变化不产生审计
+      await request(app.getHttpServer()).patch('/auth/profile').set('Cookie', pair[AUTH_COOKIE_NAME])
+        .send({ name: '测试鉴权用户' }).expect(200);
+      expect(await prisma.auditLog.count()).toBe(0);
+
+      await request(app.getHttpServer()).patch('/auth/profile').set('Cookie', pair[AUTH_COOKIE_NAME])
+        .send({ name: '审计新名' }).expect(200);
+      await request(app.getHttpServer()).delete('/auth/sessions/others')
+        .set('Cookie', pair[AUTH_COOKIE_NAME]).expect(204);
+      // 没有其他会话时重复调用不新增记录
+      await request(app.getHttpServer()).delete('/auth/sessions/others')
+        .set('Cookie', pair[AUTH_COOKIE_NAME]).expect(204);
+      const passwordRes = await request(app.getHttpServer()).post('/auth/password')
+        .set('Cookie', pair[AUTH_COOKIE_NAME])
+        .send({ currentPassword: 'test123', newPassword: 'newpass123' }).expect(204);
+      expect(passwordRes.headers['set-cookie']).toHaveLength(2);
+
+      const res = await auditLogs(adminCookie).expect(200);
+      expect(res.body.total).toBe(3);
+      const [passwordEntry, revokeEntry, profileEntry] = res.body.items;
+      expect(profileEntry).toMatchObject({
+        actorId: user.id,
+        actorUsername: user.username,
+        action: 'profile.update',
+        targetType: 'user',
+        targetId: String(user.id),
+        targetLabel: user.username,
+        changes: [{ field: 'name', before: '测试鉴权用户', after: '审计新名' }],
+      });
+      expect(revokeEntry).toMatchObject({
+        actorId: user.id,
+        actorUsername: user.username,
+        action: 'session.revoke_others',
+        targetType: 'session',
+        targetId: null,
+        targetLabel: '其他登录会话',
+        changes: [{ field: 'revokedOtherSessions', after: '1' }],
+      });
+      expect(passwordEntry).toMatchObject({
+        actorId: user.id,
+        actorUsername: user.username,
+        action: 'password.change',
+        targetType: 'user',
+        targetId: String(user.id),
+        targetLabel: user.username,
+        changes: [{ field: 'password', changed: true }],
+      });
+
+      const rows = JSON.stringify(await prisma.auditLog.findMany());
+      const body = JSON.stringify(res.body);
+      const secrets = [
+        'test123',
+        'newpass123',
+        pair[AUTH_COOKIE_NAME].split('=')[1],
+        pair[REFRESH_COOKIE_NAME].split('=')[1],
+        otherPair[AUTH_COOKIE_NAME].split('=')[1],
+        otherPair[REFRESH_COOKIE_NAME].split('=')[1],
+      ];
+      for (const text of [rows, body]) {
+        expect(text).not.toMatch(/\$2[aby]\$/);
+        expect(text).not.toMatch(/passwordHash/i);
+        for (const secret of secrets) {
+          expect(text).not.toContain(secret);
+        }
+      }
+    });
+
+    it('审计写入失败时新增、修改、删除用户及其会话撤销整体回滚', async () => {      const existing = await createTestUser('test_audit_rollback_crud');
+      const pair = cookies(await login(existing.username, 'test123').expect(200));
+      const beforeUser = await prisma.user.findUniqueOrThrow({ where: { id: existing.id } });
+      const beforeSessions = await prisma.authSession.findMany({
+        where: { userId: existing.id }, orderBy: { id: 'asc' },
+      });
+      await prisma.auditLog.deleteMany();
+      expect(app.get(ConfigService).get('DATABASE_URL')).toBe('file:./dev.test.db');
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER test_audit_failure BEFORE INSERT ON "AuditLog"
+        BEGIN SELECT RAISE(ABORT, 'test audit failure'); END`);
+      try {
+        await createUser('test_audit_rollback_new').expect(500);
+        expect(await prisma.user.findUnique({ where: { username: 'test_audit_rollback_new' } })).toBeNull();
+        await updateUser(existing.id, { name: '回滚姓名', password: 'newpass123' }).expect(500);
+        await request(app.getHttpServer()).delete(`/users/${existing.id}`).set('Cookie', adminCookie).expect(500);
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER test_audit_failure');
+      }
+      expect(await prisma.auditLog.count()).toBe(0);
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: existing.id } })).toEqual(beforeUser);
+      expect(await prisma.authSession.findMany({
+        where: { userId: existing.id }, orderBy: { id: 'asc' },
+      })).toEqual(beforeSessions);
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      await login(existing.username, 'test123').expect(200);
+      await login(existing.username, 'newpass123').expect(401);
+
+      // 故障移除后重试成功并生成审计
+      await updateUser(existing.id, { name: '恢复更新' }).expect(200);
+      expect(await prisma.auditLog.count()).toBe(1);
+    });
+
+    it('审计写入失败时改密和退出其他会话整体回滚', async () => {
+      const user = await createTestUser('test_audit_rollback_password');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const otherPair = cookies(await login(user.username, 'test123').expect(200));
+      const beforeUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      const beforeSessions = await prisma.authSession.findMany({
+        where: { userId: user.id }, orderBy: { id: 'asc' },
+      });
+      await prisma.auditLog.deleteMany();
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER test_audit_failure BEFORE INSERT ON "AuditLog"
+        BEGIN SELECT RAISE(ABORT, 'test audit failure'); END`);
+      try {
+        const passwordRes = await request(app.getHttpServer()).post('/auth/password')
+          .set('Cookie', pair[AUTH_COOKIE_NAME])
+          .send({ currentPassword: 'test123', newPassword: 'newpass123' }).expect(500);
+        expect(passwordRes.body).toEqual({
+          code: 'INTERNAL_ERROR', message: '服务器内部错误', statusCode: 500,
+        });
+        expect(passwordRes.headers['set-cookie']).toBeUndefined();
+        await request(app.getHttpServer()).delete('/auth/sessions/others')
+          .set('Cookie', pair[AUTH_COOKIE_NAME]).expect(500);
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER test_audit_failure');
+      }
+      expect(await prisma.auditLog.count()).toBe(0);
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toEqual(beforeUser);
+      expect(await prisma.authSession.findMany({
+        where: { userId: user.id }, orderBy: { id: 'asc' },
+      })).toEqual(beforeSessions);
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      await profile(otherPair[AUTH_COOKIE_NAME]).expect(200);
+      await login(user.username, 'test123').expect(200);
+      await login(user.username, 'newpass123').expect(401);
+    });
+
+    it('审计写入失败时本人资料修改整体回滚', async () => {
+      const user = await createTestUser('test_audit_rollback_profile');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const before = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      await prisma.auditLog.deleteMany();
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER test_audit_failure BEFORE INSERT ON "AuditLog"
+        BEGIN SELECT RAISE(ABORT, 'test audit failure'); END`);
+      try {
+        await request(app.getHttpServer()).patch('/auth/profile').set('Cookie', pair[AUTH_COOKIE_NAME])
+          .send({ name: '回滚姓名' }).expect(500);
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER test_audit_failure');
+      }
+      expect(await prisma.auditLog.count()).toBe(0);
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toEqual(before);
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+
+      // 故障移除后可重试成功并生成审计
+      await request(app.getHttpServer()).patch('/auth/profile').set('Cookie', pair[AUTH_COOKIE_NAME])
+        .send({ name: '恢复姓名' }).expect(200);
+      expect(await prisma.auditLog.count()).toBe(1);
+      expect((await auditLogs(adminCookie).expect(200)).body.items[0]).toMatchObject({
+        action: 'profile.update',
+        actorId: user.id,
+        actorUsername: user.username,
+        changes: [{ field: 'name', before: before.name, after: '恢复姓名' }],
+      });
+    });
+
+    it('管理员分页按时间倒序，支持按动作、操作者与对象类型筛选', async () => {
+      const alice = await createUser('test_audit_alice').expect(201);
+      await updateUser(alice.body.id, { name: '爱丽丝改名' }).expect(200);
+      const bob = await createUser('test_audit_bob').expect(201);
+      await request(app.getHttpServer()).delete(`/users/${bob.body.id}`).set('Cookie', adminCookie).expect(204);
+      await createUser('test_auditor', { role: 'admin' }).expect(201);
+      const auditorPair = cookies(await login('test_auditor', 'secret123').expect(200));
+      await updateUser(alice.body.id, { role: 'editor' }, auditorPair[AUTH_COOKIE_NAME]).expect(200);
+      const editorPair = cookies(await login('editor', 'demo123').expect(200));
+      await login('editor', 'demo123').expect(200);
+      await request(app.getHttpServer()).delete('/auth/sessions/others')
+        .set('Cookie', editorPair[AUTH_COOKIE_NAME]).expect(204);
+
+      const all = await auditLogs(adminCookie, { pageSize: 100 }).expect(200);
+      expect(all.body.total).toBe(7);
+      const ids = all.body.items.map((item: { id: number }) => item.id);
+      expect(ids).toEqual([...ids].sort((a, b) => b - a));
+      expect(all.body.items[0]).toMatchObject({
+        action: 'session.revoke_others', actorUsername: 'editor',
+      });
+
+      const page1 = await auditLogs(adminCookie, { page: 1, pageSize: 3 }).expect(200);
+      const page2 = await auditLogs(adminCookie, { page: 2, pageSize: 3 }).expect(200);
+      const page3 = await auditLogs(adminCookie, { page: 3, pageSize: 3 }).expect(200);
+      const page4 = await auditLogs(adminCookie, { page: 4, pageSize: 3 }).expect(200);
+      expect(page1.body).toMatchObject({ page: 1, pageSize: 3, total: 7 });
+      expect(page1.body.items.map((item: { id: number }) => item.id)).toEqual(ids.slice(0, 3));
+      expect(page2.body.items.map((item: { id: number }) => item.id)).toEqual(ids.slice(3, 6));
+      expect(page3.body.items.map((item: { id: number }) => item.id)).toEqual(ids.slice(6));
+      expect(page4.body.items).toEqual([]);
+
+      const creates = await auditLogs(adminCookie, { action: 'user.create', pageSize: 100 }).expect(200);
+      expect(creates.body.total).toBe(3);
+      expect(creates.body.items.every((item: { action: string }) => item.action === 'user.create')).toBe(true);
+
+      const byActionAndActor = await auditLogs(adminCookie, {
+        action: 'user.update', actor: 'test_auditor',
+      }).expect(200);
+      expect(byActionAndActor.body.total).toBe(1);
+      expect(byActionAndActor.body.items[0]).toMatchObject({
+        actorUsername: 'test_auditor',
+        targetLabel: 'test_audit_alice',
+        changes: [{ field: 'role', before: 'viewer', after: 'editor' }],
+      });
+
+      const byActor = await auditLogs(adminCookie, { actor: 'test_auditor' }).expect(200);
+      expect(byActor.body.total).toBe(1);
+      expect(byActor.body.items[0].actorUsername).toBe('test_auditor');
+      const adminLogs = await auditLogs(adminCookie, { actor: 'adm' }).expect(200);
+      expect(adminLogs.body.total).toBe(5);
+      expect(adminLogs.body.items.every(
+        (item: { actorUsername: string }) => item.actorUsername === 'admin',
+      )).toBe(true);
+
+      const sessions = await auditLogs(adminCookie, { targetType: 'session' }).expect(200);
+      expect(sessions.body.total).toBe(1);
+      expect(sessions.body.items[0]).toMatchObject({
+        action: 'session.revoke_others',
+        targetType: 'session',
+        targetId: null,
+      });
+    });
+
+    it('非法筛选与分页参数返回 400 VALIDATION_FAILED 并合并提示', async () => {
+      const res = await auditLogs(adminCookie, {
+        page: 0,
+        pageSize: 101,
+        action: 'hack',
+        targetType: 'team',
+        actor: 'a'.repeat(51),
+      }).expect(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+      expect(res.body.statusCode).toBe(400);
+      for (const message of [
+        'page 最小为 1', 'pageSize 最大为 100', '动作不合法', '对象类型不合法', '操作者最多 50 个字符',
+      ]) {
+        expect(res.body.message).toContain(message);
+      }
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('Swagger 描述审计接口、筛选参数与响应，不暴露密码字段', async () => {
+      const res = await request(app.getHttpServer()).get('/docs-json').expect(200);
+      const operation = res.body.paths['/audit-logs'].get;
+      expect(operation.operationId).toBe('auditLogsList');
+      expect(operation.tags).toEqual(['audit']);
+      expect(operation.responses['200'].content['application/json'].schema.$ref)
+        .toBe('#/components/schemas/PaginatedAuditLogsDto');
+      expect(operation.responses['401']).toBeDefined();
+      expect(operation.responses['403']).toBeDefined();
+      expect(operation.security).toEqual(expect.arrayContaining([{ accessToken: [] }, { bearerAuth: [] }]));
+      expect(operation.parameters.map((parameter: { name: string }) => parameter.name).sort())
+        .toEqual(['action', 'actor', 'page', 'pageSize', 'targetType']);
+
+      const schemas = res.body.components.schemas;
+      expect(schemas.AuditLogDto.required.slice().sort()).toEqual([
+        'action', 'actorId', 'actorUsername', 'changes', 'createdAt',
+        'id', 'targetId', 'targetLabel', 'targetType',
+      ].sort());
+      expect(schemas.AuditLogDto.properties.action.allOf).toEqual([{ $ref: '#/components/schemas/AuditAction' }]);
+      expect(schemas.AuditLogDto.properties.targetType.allOf).toEqual([{ $ref: '#/components/schemas/AuditTargetType' }]);
+      expect(schemas.AuditAction.enum).toEqual([...AUDIT_ACTIONS]);
+      expect(schemas.AuditTargetType.enum).toEqual([...AUDIT_TARGET_TYPES]);
+      expect(schemas.AuditLogDto.properties.targetId.nullable).toBe(true);
+      expect(schemas.AuditLogDto.properties.changes.items.$ref).toBe('#/components/schemas/AuditChangeDto');
+      expect(schemas.AuditLogDto.properties.createdAt.format).toBe('date-time');
+      expect(schemas.AuditLogDto.properties).not.toHaveProperty('password');
+      expect(schemas.AuditLogDto.properties).not.toHaveProperty('passwordHash');
+      expect(schemas.Permission.enum).toContain('audit:read');
     });
   });
 

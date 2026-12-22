@@ -46,3 +46,22 @@ model RefreshToken {
 
   @@index([sessionId])
 }
+
+// 操作审计：只追加，不与用户建立外键，改名或删除用户后仍保留操作者/对象快照。
+// changes 为 JSON 字符串；密码等敏感字段只记录 changed 标记，不保存明文、哈希或令牌。
+model AuditLog {
+  id            Int      @id @default(autoincrement())
+  actorId       Int
+  actorUsername String
+  action        String
+  targetType    String
+  targetId      String?
+  targetLabel   String
+  changes       String
+  createdAt     DateTime @default(now())
+
+  @@index([actorId])
+  @@index([action])
+  @@index([targetType])
+  @@index([createdAt])
+}

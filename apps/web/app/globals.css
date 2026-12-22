@@ -584,6 +584,18 @@ body {
     padding: 0 16px;
   }
 
+  /* 导航入口增多时在窄屏内部横向滚动，避免顶栏把页面撑出视口 */
+  .topnav {
+    justify-content: flex-start;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .topnav::-webkit-scrollbar {
+    display: none;
+  }
+
   .topnav-link {
     padding: 0 10px;
   }

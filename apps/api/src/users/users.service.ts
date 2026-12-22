@@ -7,6 +7,8 @@ import type {
 } from '../generated/prisma/client';
 import { ApiException } from '../common/api-exception';
 import { ERROR_CODES } from '@admin-lab/shared';
+import { AuditService } from '../audit/audit.service';
+import type { AuditActor, AuditChange } from '../audit/audit.model';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
@@ -21,7 +23,10 @@ import {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   // SQLite 没有枚举类型，role 在库里是 string，这里收口为 UserRole
   private fromRow(row: UserRow): User {
@@ -95,7 +100,7 @@ export class UsersService {
     return user ? this.fromRow(user) : null;
   }
 
-  async create(dto: CreateUserDto): Promise<PublicUser> {
+  async create(actor: AuditActor, dto: CreateUserDto): Promise<PublicUser> {
     if (await this.findByUsername(dto.username)) {
       throw new ApiException(
         ERROR_CODES.USERNAME_TAKEN,
@@ -103,50 +108,92 @@ export class UsersService {
         HttpStatus.CONFLICT,
       );
     }
-    const user = await this.prisma.user.create({
-      data: {
-        username: dto.username,
-        name: dto.name,
-        role: dto.role ?? 'viewer',
-        passwordHash: bcrypt.hashSync(dto.password, 10),
-      },
+    const passwordHash = bcrypt.hashSync(dto.password, 10);
+    // 创建用户与审计记录同事务提交，避免业务成功却没有留痕
+    const user = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          username: dto.username,
+          name: dto.name,
+          role: dto.role ?? 'viewer',
+          passwordHash,
+        },
+      });
+      await this.audit.record(tx, {
+        actor,
+        action: 'user.create',
+        targetType: 'user',
+        targetId: String(created.id),
+        targetLabel: created.username,
+        changes: [
+          { field: 'username', after: created.username },
+          { field: 'name', after: created.name },
+          { field: 'role', after: created.role },
+          // 仅标记设置了密码，不记录明文或哈希
+          { field: 'password', changed: true },
+        ],
+      });
+      return created;
     });
     return this.toPublic(this.fromRow(user));
   }
 
-  async update(id: number, dto: UpdateUserDto): Promise<PublicUser> {
-    const user = await this.findById(id);
-    if (!user) {
-      throw new ApiException(
-        ERROR_CODES.USER_NOT_FOUND,
-        '用户不存在',
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    if (dto.role && user.username === 'admin' && dto.role !== 'admin') {
-      throw new ApiException(
-        ERROR_CODES.ADMIN_PROTECTED,
-        '内置管理员不可修改角色',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const data: Prisma.UserUpdateInput = {};
-    if (dto.name !== undefined) {
-      data.name = dto.name;
-    }
-    if (dto.role !== undefined) {
-      data.role = dto.role;
-    }
-    if (dto.password) {
-      data.passwordHash = bcrypt.hashSync(dto.password, 10);
-    }
+  async update(actor: AuditActor, id: number, dto: UpdateUserDto): Promise<PublicUser> {
+    const passwordHash = dto.password ? bcrypt.hashSync(dto.password, 10) : undefined;
     const updated = await this.prisma.$transaction(async (tx) => {
+      // 事务内读取旧值，审计记录的 before 与实际写入基于同一份数据
+      const user = await tx.user.findUnique({ where: { id } });
+      if (!user) {
+        throw new ApiException(
+          ERROR_CODES.USER_NOT_FOUND,
+          '用户不存在',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      if (dto.role && user.username === 'admin' && dto.role !== 'admin') {
+        throw new ApiException(
+          ERROR_CODES.ADMIN_PROTECTED,
+          '内置管理员不可修改角色',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      const changes: AuditChange[] = [];
+      if (dto.name !== undefined && dto.name !== user.name) {
+        changes.push({ field: 'name', before: user.name, after: dto.name });
+      }
+      if (dto.role !== undefined && dto.role !== user.role) {
+        changes.push({ field: 'role', before: user.role, after: dto.role });
+      }
+      if (passwordHash) {
+        changes.push({ field: 'password', changed: true });
+      }
+      const data: Prisma.UserUpdateInput = {};
+      if (dto.name !== undefined) {
+        data.name = dto.name;
+      }
+      if (dto.role !== undefined) {
+        data.role = dto.role;
+      }
+      if (passwordHash) {
+        data.passwordHash = passwordHash;
+      }
       const updatedUser = await tx.user.update({ where: { id }, data });
       // 密码变化与所有会话撤销必须同事务提交，不能留下可继续刷新的旧凭据。
-      if (dto.password) {
+      if (passwordHash) {
         await tx.authSession.updateMany({
           where: { userId: id, revokedAt: null },
           data: { revokedAt: new Date() },
+        });
+      }
+      // 没有任何实际字段变化时不写审计，避免无意义记录
+      if (changes.length > 0) {
+        await this.audit.record(tx, {
+          actor,
+          action: 'user.update',
+          targetType: 'user',
+          targetId: String(id),
+          targetLabel: user.username,
+          changes,
         });
       }
       return updatedUser;
@@ -154,22 +201,37 @@ export class UsersService {
     return this.toPublic(this.fromRow(updated));
   }
 
-  async remove(id: number): Promise<void> {
-    const user = await this.findById(id);
-    if (!user) {
-      throw new ApiException(
-        ERROR_CODES.USER_NOT_FOUND,
-        '用户不存在',
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    if (user.username === 'admin') {
-      throw new ApiException(
-        ERROR_CODES.ADMIN_PROTECTED,
-        '内置管理员不可删除',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    await this.prisma.user.delete({ where: { id } });
+  async remove(actor: AuditActor, id: number): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id } });
+      if (!user) {
+        throw new ApiException(
+          ERROR_CODES.USER_NOT_FOUND,
+          '用户不存在',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      if (user.username === 'admin') {
+        throw new ApiException(
+          ERROR_CODES.ADMIN_PROTECTED,
+          '内置管理员不可删除',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      await tx.user.delete({ where: { id } });
+      // 审计不建外键，用户删除后仍保留删除前快照（不含密码哈希）
+      await this.audit.record(tx, {
+        actor,
+        action: 'user.delete',
+        targetType: 'user',
+        targetId: String(user.id),
+        targetLabel: user.username,
+        changes: [
+          { field: 'username', before: user.username },
+          { field: 'name', before: user.name },
+          { field: 'role', before: user.role },
+        ],
+      });
+    });
   }
 }

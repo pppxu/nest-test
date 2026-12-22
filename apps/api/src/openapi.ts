@@ -3,9 +3,12 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME } from '@admin-lab/shared';
 import {
   ApiErrorDto,
+  AuditChangeDto,
+  AuditLogDto,
   CurrentUserDto,
   HealthDto,
   LoginResultDto,
+  PaginatedAuditLogsDto,
   PaginatedUsersDto,
   PublicUserDto,
   UserStatsDto,
@@ -19,6 +22,7 @@ export function createOpenApiDocument(app: INestApplication) {
     .setVersion('1.0.0')
     .addTag('auth', '登录、刷新、退出与当前用户')
     .addTag('users', '用户列表、统计与管理')
+    .addTag('audit', '操作审计查询（管理员）')
     .addTag('health', '服务健康检查')
     .addCookieAuth(AUTH_COOKIE_NAME, { type: 'apiKey', description: '访问令牌（HttpOnly Cookie）' }, 'accessToken')
     .addCookieAuth(REFRESH_COOKIE_NAME, { type: 'apiKey', description: '刷新令牌（HttpOnly Cookie）' }, 'refreshToken')
@@ -32,6 +36,9 @@ export function createOpenApiDocument(app: INestApplication) {
       LoginResultDto,
       PaginatedUsersDto,
       UserStatsDto,
+      AuditChangeDto,
+      AuditLogDto,
+      PaginatedAuditLogsDto,
       HealthDto,
       ApiErrorDto,
     ],

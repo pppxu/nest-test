@@ -42,7 +42,7 @@ const PRACTICE_TIPS = [
   {
     title: '操作审计',
     tag: '业务',
-    desc: '记录谁修改了什么，支持管理员分页查询与筛选，避免记录密码和令牌',
+    desc: '已完成：记录谁修改了什么，管理员分页查询与筛选，不记录密码和令牌',
   },
   {
     title: '接入持续集成',
@@ -263,7 +263,7 @@ export default function DashboardPage() {
 
       <Card
         title={
-          <CardTitle title="练习路线" subtitle="个人中心已完成，下一阶段建议练习操作审计" />
+          <CardTitle title="练习路线" subtitle="个人中心与操作审计已完成，下一步可练习数据库迁移到 PostgreSQL" />
         }
       >
         <ol className="roadmap">

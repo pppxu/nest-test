@@ -7,6 +7,7 @@ import {
   ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { CookieOptions, Request, Response } from 'express';
+import type { AuditActor } from '../audit/audit.model';
 import { ApiErrorDto, CurrentUserDto, LoginResultDto, LoginSessionDto } from '../contracts/api.dto';
 import { AUTH_COOKIE_MAX_AGE_MS, AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME } from './auth.constants';
 import { AuthService } from './auth.service';
@@ -84,7 +85,7 @@ export class AuthController {
   @ApiOkResponse({ type: CurrentUserDto })
   @ApiBadRequestResponse({ type: ApiErrorDto, description: '姓名校验失败（VALIDATION_FAILED）' })
   updateProfile(@Req() req: AuthenticatedRequest, @Body() dto: UpdateProfileDto) {
-    return this.authService.updateProfile(req.user.sub, dto);
+    return this.authService.updateProfile(this.actor(req), dto);
   }
 
   @Post('password')
@@ -96,7 +97,7 @@ export class AuthController {
   @ApiNoContentResponse({ description: '密码更新成功，全部本人会话撤销并清除双 Cookie' })
   @ApiBadRequestResponse({ type: ApiErrorDto, description: '密码校验失败（VALIDATION_FAILED）或原密码错误（CURRENT_PASSWORD_INVALID）' })
   async changePassword(@Req() req: AuthenticatedRequest, @Body() dto: ChangePasswordDto, @Res({ passthrough: true }) res: Response): Promise<void> {
-    await this.authService.changePassword(req.user.sub, req.user.sessionId, dto);
+    await this.authService.changePassword(this.actor(req), req.user.sessionId, dto);
     this.clearCookies(res);
   }
 
@@ -118,7 +119,12 @@ export class AuthController {
   @ApiOperation({ operationId: 'authRevokeOtherSessions', summary: '撤销本人其他登录会话并保留当前会话' })
   @ApiNoContentResponse()
   revokeOtherSessions(@Req() req: AuthenticatedRequest): Promise<void> {
-    return this.authService.revokeOtherSessions(req.user.sub, req.user.sessionId);
+    return this.authService.revokeOtherSessions(this.actor(req), req.user.sessionId);
+  }
+
+  // 操作者取自已校验会话，不信任请求体中的身份字段
+  private actor(req: AuthenticatedRequest): AuditActor {
+    return { id: req.user.sub, username: req.user.username };
   }
 
   private cookieOptions(): CookieOptions {

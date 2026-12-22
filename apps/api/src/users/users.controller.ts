@@ -1,12 +1,13 @@
 import {
   Body, Controller, Delete, Get, HttpCode, HttpStatus, Param,
-  ParseIntPipe, Patch, Post, Query, UseGuards,
+  ParseIntPipe, Patch, Post, Query, Req, UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth, ApiCookieAuth, ApiCreatedResponse, ApiForbiddenResponse,
   ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import type { AuditActor } from '../audit/audit.model';
+import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Permissions } from '../auth/permissions.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { ApiErrorDto, PaginatedUsersDto, PublicUserDto, UserStatsDto } from '../contracts/api.dto';
@@ -45,16 +46,20 @@ export class UsersController {
   @Permissions('users:create')
   @ApiOperation({ operationId: 'usersCreate', summary: '新增用户' })
   @ApiCreatedResponse({ type: PublicUserDto })
-  create(@Body() dto: CreateUserDto) {
-    return this.usersService.create(dto);
+  create(@Req() req: AuthenticatedRequest, @Body() dto: CreateUserDto) {
+    return this.usersService.create(this.actor(req), dto);
   }
 
   @Patch(':id')
   @Permissions('users:update')
   @ApiOperation({ operationId: 'usersUpdate', summary: '更新用户（role 字段另需角色更新权限）' })
   @ApiOkResponse({ type: PublicUserDto })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
-    return this.usersService.update(id, dto);
+  update(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateUserDto,
+  ) {
+    return this.usersService.update(this.actor(req), id, dto);
   }
 
   @Delete(':id')
@@ -62,7 +67,12 @@ export class UsersController {
   @Permissions('users:delete')
   @ApiOperation({ operationId: 'usersDelete', summary: '删除用户' })
   @ApiNoContentResponse()
-  async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.usersService.remove(id);
+  async remove(@Req() req: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number): Promise<void> {
+    await this.usersService.remove(this.actor(req), id);
+  }
+
+  // 操作者取自已校验会话，不信任请求体中的身份字段
+  private actor(req: AuthenticatedRequest): AuditActor {
+    return { id: req.user.sub, username: req.user.username };
   }
 }

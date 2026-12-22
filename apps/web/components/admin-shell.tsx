@@ -2,6 +2,7 @@
 
 import {
   AppstoreOutlined,
+  AuditOutlined,
   DashboardOutlined,
   LayoutOutlined,
   LogoutOutlined,
@@ -11,13 +12,20 @@ import {
 } from '@ant-design/icons';
 import { Avatar, Button, Tooltip, Typography } from 'antd';
 import Link from 'next/link';
-import type { User } from '@/lib/types';
+import type { CurrentUser, Permission } from '@/lib/types';
 import { ROLE_LABELS } from '@/lib/types';
 import type { AdminLayout } from '@/lib/use-layout-preference';
 
-const NAV_ITEMS = [
+// 带 permission 的入口按 profile 返回的实时权限隐藏，后端仍会做最终校验
+const NAV_ITEMS: {
+  key: string;
+  label: string;
+  icon: React.ReactNode;
+  permission?: Permission;
+}[] = [
   { key: '/dashboard', label: '仪表盘', icon: <DashboardOutlined /> },
   { key: '/users', label: '用户管理', icon: <TeamOutlined /> },
+  { key: '/audit', label: '操作审计', icon: <AuditOutlined />, permission: 'audit:read' },
   { key: '/profile', label: '个人中心', icon: <UserOutlined /> },
 ];
 
@@ -28,7 +36,7 @@ interface AdminShellProps {
   selectedKey: string;
   title: string;
   subtitle: string;
-  me: User;
+  me: CurrentUser;
   onLogout: () => void;
   logoutPending: boolean;
   children: React.ReactNode;
@@ -68,7 +76,9 @@ export default function AdminShell({
 
           <nav className="topnav" aria-label="主导航">
             <span className="nav-label">导航</span>
-            {NAV_ITEMS.map((item) => {
+            {NAV_ITEMS.filter(
+              (item) => !item.permission || me.permissions.includes(item.permission),
+            ).map((item) => {
               const isActive = item.key === selectedKey;
               return (
                 <Link

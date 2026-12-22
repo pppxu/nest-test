@@ -9,6 +9,7 @@ import { useLayoutPreference } from '@/lib/use-layout-preference';
 const PAGE_META = {
   '/dashboard': { title: '仪表盘', subtitle: '用户概览与接口运行状态' },
   '/users': { title: '用户管理', subtitle: '账号的新增、编辑、删除与角色分配' },
+  '/audit': { title: '操作审计', subtitle: '记录谁修改了什么，支持管理员分页查询与筛选' },
   '/profile': { title: '个人中心', subtitle: '本人资料、密码与登录会话管理' },
 } as const;
 
@@ -22,7 +23,8 @@ export default function AdminLayout({
   const { layout, switching, toggle: toggleLayout } = useLayoutPreference();
 
   const selectedKey = pathname.startsWith('/profile') ? '/profile'
-    : pathname.startsWith('/users') ? '/users' : '/dashboard';
+    : pathname.startsWith('/users') ? '/users'
+    : pathname.startsWith('/audit') ? '/audit' : '/dashboard';
   const pageMeta = PAGE_META[selectedKey];
 
   if (profileQuery.isPending) {

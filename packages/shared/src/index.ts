@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   'users:update',
   'users:delete',
   'users:role:update',
+  'audit:read',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -23,6 +24,20 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   editor: ['users:read', 'users:stats'],
   viewer: ['users:read', 'users:stats'],
 };
+
+// 操作审计动作与对象类型：后端 DTO 校验、查询筛选与前端展示共用
+export const AUDIT_ACTIONS = [
+  'user.create',
+  'user.update',
+  'user.delete',
+  'profile.update',
+  'password.change',
+  'session.revoke_others',
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+export const AUDIT_TARGET_TYPES = ['user', 'session'] as const;
+export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
 
 // 机器可读的业务错误码，前端可据此做分支判断；通用 HTTP 错误用状态码对应的默认码
 export const ERROR_CODES = {

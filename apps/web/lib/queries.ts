@@ -6,7 +6,10 @@ import {
 } from '@tanstack/react-query';
 import { apiFetch } from './api';
 import type {
+  AuditAction,
+  AuditTargetType,
   Health,
+  PaginatedAuditLogs,
   PaginatedUsers,
   User,
   CurrentUser,
@@ -37,6 +40,31 @@ export function usersQueryPath(query: UsersQuery): string {
   return `/users?${params.toString()}`;
 }
 
+type AuditLogsQueryParameters = NonNullable<operations['auditLogsList']['parameters']['query']>;
+export type AuditLogsQuery = Required<Pick<AuditLogsQueryParameters, 'page' | 'pageSize'>> & {
+  action: '' | AuditAction;
+  targetType: '' | AuditTargetType;
+  actor: string;
+};
+
+// 纯函数便于单测：分页/动作/对象类型/操作者筛选拼成接口路径
+export function auditLogsQueryPath(query: AuditLogsQuery): string {
+  const params = new URLSearchParams({
+    page: String(query.page),
+    pageSize: String(query.pageSize),
+  });
+  if (query.action) {
+    params.set('action', query.action);
+  }
+  if (query.targetType) {
+    params.set('targetType', query.targetType);
+  }
+  if (query.actor) {
+    params.set('actor', query.actor);
+  }
+  return `/audit-logs?${params.toString()}`;
+}
+
 export const queryKeys = {
   profile: ['profile'] as const,
   usersRoot: ['users'] as const,
@@ -44,6 +72,8 @@ export const queryKeys = {
   userStats: ['user-stats'] as const,
   health: ['health'] as const,
   sessions: ['login-sessions'] as const,
+  auditLogsRoot: ['audit-logs'] as const,
+  auditLogs: (query: AuditLogsQuery) => ['audit-logs', query] as const,
 };
 
 export function useProfile() {
@@ -76,6 +106,16 @@ export function useHealth() {
   });
 }
 
+export function useAuditLogs(query: AuditLogsQuery, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.auditLogs(query),
+    queryFn: () => apiFetch<PaginatedAuditLogs>(auditLogsQueryPath(query)),
+    placeholderData: keepPreviousData,
+    // 无审计权限时不发请求，由页面直接展示无权限提示
+    enabled,
+  });
+}
+
 // 写操作后统一让用户相关查询失效，列表与统计自动重新拉取
 function useInvalidateUsers() {
   const queryClient = useQueryClient();
@@ -83,6 +123,7 @@ function useInvalidateUsers() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.usersRoot });
     void queryClient.invalidateQueries({ queryKey: queryKeys.userStats });
     void queryClient.invalidateQueries({ queryKey: queryKeys.profile });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.auditLogsRoot });
   };
 }
 
@@ -134,6 +175,7 @@ export function useUpdateProfile() {
     onSuccess: (user) => {
       client.setQueryData(queryKeys.profile, user);
       void client.invalidateQueries({ queryKey: queryKeys.usersRoot });
+      void client.invalidateQueries({ queryKey: queryKeys.auditLogsRoot });
     },
   });
 }
@@ -157,7 +199,10 @@ export function useRevokeOtherSessions() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => apiFetch<void>('/auth/sessions/others', { method: 'DELETE' }),
-    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.sessions }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.sessions });
+      void client.invalidateQueries({ queryKey: queryKeys.auditLogsRoot });
+    },
   });
 }
 

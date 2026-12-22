@@ -340,6 +340,104 @@
         ]
       }
     },
+    "/audit-logs": {
+      "get": {
+        "operationId": "auditLogsList",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/AuditAction"
+            }
+          },
+          {
+            "name": "targetType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/AuditTargetType"
+            }
+          },
+          {
+            "name": "actor",
+            "required": false,
+            "in": "query",
+            "description": "按操作者用户名模糊匹配",
+            "schema": {
+              "maxLength": 50,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedAuditLogsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "分页查询操作审计（仅管理员）",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
     "/auth/login": {
       "post": {
         "operationId": "authLogin",
@@ -779,6 +877,10 @@
       "description": "用户列表、统计与管理"
     },
     {
+      "name": "audit",
+      "description": "操作审计查询（管理员）"
+    },
+    {
       "name": "health",
       "description": "服务健康检查"
     }
@@ -1023,6 +1125,145 @@
           }
         }
       },
+      "AuditAction": {
+        "type": "string",
+        "enum": [
+          "user.create",
+          "user.update",
+          "user.delete",
+          "profile.update",
+          "password.change",
+          "session.revoke_others"
+        ]
+      },
+      "AuditTargetType": {
+        "type": "string",
+        "enum": [
+          "user",
+          "session"
+        ]
+      },
+      "AuditChangeDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "变更字段名"
+          },
+          "before": {
+            "type": "string",
+            "description": "变更前的值（敏感字段不返回）"
+          },
+          "after": {
+            "type": "string",
+            "description": "变更后的值（敏感字段不返回）"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "敏感字段仅标记已变更，不记录内容"
+          }
+        },
+        "required": [
+          "field"
+        ]
+      },
+      "AuditLogDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "actorId": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1,
+            "description": "操作者用户 id 快照"
+          },
+          "actorUsername": {
+            "type": "string",
+            "description": "操作者用户名快照"
+          },
+          "action": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AuditAction"
+              }
+            ]
+          },
+          "targetType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AuditTargetType"
+              }
+            ]
+          },
+          "targetId": {
+            "type": "string",
+            "nullable": true,
+            "description": "操作对象标识（用户 id 等），会话类操作可为空"
+          },
+          "targetLabel": {
+            "type": "string",
+            "description": "操作对象可读名称快照"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditChangeDto"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "actorId",
+          "actorUsername",
+          "action",
+          "targetType",
+          "targetId",
+          "targetLabel",
+          "changes",
+          "createdAt"
+        ]
+      },
+      "PaginatedAuditLogsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditLogDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
       "LoginDto": {
         "type": "object",
         "properties": {
@@ -1049,7 +1290,8 @@
           "users:create",
           "users:update",
           "users:delete",
-          "users:role:update"
+          "users:role:update",
+          "audit:read"
         ]
       },
       "CurrentUserDto": {

@@ -23,6 +23,9 @@ test.describe('Admin Lab E2E', () => {
 
     await page.goto('/users');
     await expect(page).toHaveURL(/\/login$/);
+
+    await page.goto('/audit');
+    await expect(page).toHaveURL(/\/login$/);
   });
 
   test('密码错误时停留在登录页并显示后端错误提示', async ({ page }) => {
@@ -84,16 +87,80 @@ test.describe('Admin Lab E2E', () => {
     await expect(page.getByRole('cell', { name: /e2e_user/ })).toHaveCount(0);
   });
 
+  test('操作审计记录写操作，管理员可按动作与操作者筛选且不展示密码', async ({ page, request }) => {
+    const api = 'http://localhost:3101';
+    expect((await request.post(`${api}/auth/login`, { data: { username: 'admin', password: 'admin123' } })).status()).toBe(200);
+    const created = await request.post(`${api}/users`, {
+      data: { username: 'e2e_audit_user', name: '审计操作对象', password: 'audit123', role: 'viewer' },
+    });
+    expect(created.status()).toBe(201);
+    const user = await created.json();
+    try {
+      await login(page, 'admin', 'admin123');
+      await expect(page).toHaveURL(/\/dashboard$/);
+
+      // 先打开审计页加载缓存，确认新增记录可见
+      await page.getByRole('link', { name: /操作审计/ }).click();
+      await expect(page).toHaveURL(/\/audit$/);
+      await expect(page.getByRole('heading', { name: '操作审计' })).toBeVisible();
+      await expect(page.getByText('审计日志', { exact: true })).toBeVisible();
+      const createRow = page.getByRole('row').filter({ hasText: 'e2e_audit_user' }).filter({ hasText: '新增用户' });
+      await expect(createRow).toContainText('密码：已变更');
+      await expect(createRow).not.toContainText('audit123');
+
+      // 通过用户管理界面编辑姓名，回到审计页应因缓存失效自动出现新记录
+      await page.getByRole('link', { name: /用户管理/ }).click();
+      await expect(page).toHaveURL(/\/users$/);
+      const row = page.getByRole('row').filter({ hasText: 'e2e_audit_user' });
+      await row.getByRole('button', { name: /编\s*辑/ }).click();
+      const editModal = page.getByRole('dialog');
+      await editModal.getByRole('textbox').first().fill('审计改名后');
+      await editModal.getByRole('button', { name: /保\s*存/ }).click();
+      await expect(page.getByRole('cell', { name: '审计改名后', exact: true })).toBeVisible();
+
+      await page.getByRole('link', { name: /操作审计/ }).click();
+      await expect(page).toHaveURL(/\/audit$/);
+      const updateRow = page.getByRole('row').filter({ hasText: 'e2e_audit_user' }).filter({ hasText: '修改用户' });
+      await expect(updateRow).toContainText('姓名：审计操作对象 → 审计改名后');
+      await expect(page.getByRole('main')).not.toContainText('audit123');
+
+      // 按动作筛选为「修改用户」
+      await page.locator('.ant-select').filter({ hasText: '全部动作' }).click();
+      await page.locator('.ant-select-item-option-content', { hasText: /^修改用户$/ }).click();
+      await expect(page.getByRole('cell', { name: '新增用户' })).toHaveCount(0);
+      await expect(page.getByRole('cell', { name: '修改用户' }).first()).toBeVisible();
+
+      // 再按操作者 admin 筛选，确认组合筛选请求与结果
+      const filtered = page.waitForResponse((response) =>
+        response.url().includes('/audit-logs') &&
+        response.url().includes('action=user.update') &&
+        response.url().includes('actor=admin'),
+      );
+      await page.getByLabel('搜索操作者用户名').fill('admin');
+      expect((await filtered).status()).toBe(200);
+      await expect(page.getByRole('row').filter({ hasText: 'e2e_audit_user' })).toContainText('修改用户');
+      await expect(page.getByRole('cell', { name: '新增用户' })).toHaveCount(0);
+    } finally {
+      expect((await request.delete(`${api}/users/${user.id}`)).status()).toBe(204);
+    }
+  });
+
   test('editor 登录后只读：看不到写操作入口', async ({ page }) => {
     await login(page, 'editor', 'demo123');
     await expect(page).toHaveURL(/\/dashboard$/);
 
+    await expect(page.getByRole('link', { name: /操作审计/ })).toHaveCount(0);
     await page.goto('/users');
     await expect(page.getByText('仅可查看用户列表')).toBeVisible();
     await expect(page.getByRole('cell', { name: /editor/ })).toBeVisible();
     await expect(page.getByRole('button', { name: '新增用户' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /编\s*辑/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /删\s*除/ })).toHaveCount(0);
+
+    // 直接访问 /audit 也只看到无权限提示，且导航仍不显示入口
+    await page.goto('/audit');
+    await expect(page.getByText('无权查看操作审计')).toBeVisible();
+    await expect(page.getByRole('link', { name: /操作审计/ })).toHaveCount(0);
   });
 
   test('个人中心可修改本人资料与密码，错误原密码不退出，成功后需重新登录', async ({ page, context, request }) => {

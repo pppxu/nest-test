@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询操作审计（仅管理员） */
+        get: operations["auditLogsList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -204,6 +221,40 @@ export interface components {
             /** Format: int32 */
             statusCode: number;
         };
+        /** @enum {string} */
+        AuditAction: "user.create" | "user.update" | "user.delete" | "profile.update" | "password.change" | "session.revoke_others";
+        AuditChangeDto: {
+            /** @description 变更后的值（敏感字段不返回） */
+            after?: string;
+            /** @description 变更前的值（敏感字段不返回） */
+            before?: string;
+            /** @description 敏感字段仅标记已变更，不记录内容 */
+            changed?: boolean;
+            /** @description 变更字段名 */
+            field: string;
+        };
+        AuditLogDto: {
+            action: components["schemas"]["AuditAction"];
+            /**
+             * Format: int32
+             * @description 操作者用户 id 快照
+             */
+            actorId: number;
+            /** @description 操作者用户名快照 */
+            actorUsername: string;
+            changes: components["schemas"]["AuditChangeDto"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int32 */
+            id: number;
+            /** @description 操作对象标识（用户 id 等），会话类操作可为空 */
+            targetId: string | null;
+            /** @description 操作对象可读名称快照 */
+            targetLabel: string;
+            targetType: components["schemas"]["AuditTargetType"];
+        };
+        /** @enum {string} */
+        AuditTargetType: "user" | "session";
         ChangePasswordDto: {
             currentPassword: string;
             newPassword: string;
@@ -248,6 +299,15 @@ export interface components {
             expiresAt: string;
             id: string;
         };
+        PaginatedAuditLogsDto: {
+            items: components["schemas"]["AuditLogDto"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            total: number;
+        };
         PaginatedUsersDto: {
             items: components["schemas"]["PublicUserDto"][];
             /** Format: int32 */
@@ -258,7 +318,7 @@ export interface components {
             total: number;
         };
         /** @enum {string} */
-        Permission: "users:read" | "users:stats" | "users:create" | "users:update" | "users:delete" | "users:role:update";
+        Permission: "users:read" | "users:stats" | "users:create" | "users:update" | "users:delete" | "users:role:update" | "audit:read";
         PublicUserDto: {
             /** Format: date-time */
             createdAt: string;
@@ -298,6 +358,48 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    auditLogsList: {
+        parameters: {
+            query?: {
+                action?: components["schemas"]["AuditAction"];
+                /** @description 按操作者用户名模糊匹配 */
+                actor?: string;
+                page?: number;
+                pageSize?: number;
+                targetType?: components["schemas"]["AuditTargetType"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedAuditLogsDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     authLogin: {
         parameters: {
             query?: never;
