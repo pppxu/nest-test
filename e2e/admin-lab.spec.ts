@@ -107,6 +107,10 @@ test.describe('Admin Lab E2E', () => {
     try {
       await login(page, 'e2e_profile_user', 'profile123');
       await expect(page).toHaveURL(/\/dashboard$/);
+      // 先加载用户列表缓存，确认改名后再次进入时会失效并刷新。
+      await page.getByRole('link', { name: /用户管理/ }).click();
+      await expect(page).toHaveURL(/\/users$/);
+      await expect(page.getByRole('cell', { name: '个人中心测试', exact: true })).toBeVisible();
       await page.getByRole('link', { name: /个人中心/ }).click();
       await expect(page).toHaveURL(/\/profile$/);
       await expect(page.getByRole('heading', { name: '个人中心' })).toBeVisible();
@@ -115,6 +119,13 @@ test.describe('Admin Lab E2E', () => {
       await page.getByRole('button', { name: '保存资料' }).click();
       await expect(page.getByText('资料已更新')).toBeVisible();
       await expect(page.locator('.user-name')).toHaveText('个人中心改名');
+      await page.getByRole('link', { name: /用户管理/ }).click();
+      await expect(page).toHaveURL(/\/users$/);
+      await expect(page.getByRole('cell', { name: '个人中心改名', exact: true })).toBeVisible();
+      await expect(page.getByRole('cell', { name: '个人中心测试', exact: true })).toHaveCount(0);
+      await page.getByRole('link', { name: /个人中心/ }).click();
+      await expect(page).toHaveURL(/\/profile$/);
+      await expect(page.getByLabel('姓名', { exact: true })).toHaveValue('个人中心改名');
       await expect(page.getByText('当前会话', { exact: true })).toBeVisible();
       await page.getByLabel('原密码', { exact: true }).fill('wrong123');
       await page.getByLabel('新密码', { exact: true }).fill('changed123');

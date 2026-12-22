@@ -179,25 +179,25 @@ API 启动后提供 `/docs`（Swagger UI）和 `/docs-json`（JSON）。后端 D
 
 ## 测试
 
-- 后端 `apps/api/test/app.e2e-spec.ts`（109 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计等）。
+- 后端 `apps/api/test/app.e2e-spec.ts`（110 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计等）。
   - `test/global-setup.js` 每次先用 Prisma 迁移 + seed 重建独立测试库 `apps/api/dev.test.db`；`test/setup-env.js` 在任何模块加载前把 `DATABASE_URL` 指向它，`@nestjs/config` 不会覆盖已存在的环境变量，因此不会碰 `dev.db`。
-  - 个人中心回归用例：三角色只能改本人资料、姓名边界、原密码校验与改密事务回滚/竞态、只查询本人的有效会话、退出其他会话保留当前、无登录与外部 Origin 拦截。
+  - 个人中心回归用例：三角色只能改本人资料、姓名边界、原密码校验与改密事务回滚/竞态、只查询本人的有效会话、退出其他会话保留当前、撤销发生数据库异常时状态不变且可重试、无登录与外部 Origin 拦截。
   - 新增会话/权限/契约用例：轮换、重放撤销、并发刷新、过期/登出/改密/删除失效、实时角色权限、Origin 拦截、OpenAPI 响应、可选字段拒绝 null，以及登录改密竞争与刷新失败回滚。事务回滚测试会刻意触发数据库错误并产生 `unhandled exception` 日志，只要对应测试通过即为预期；不需要修改产品日志来隐藏它。
   - Nest 12 的包是 ESM，Node 24 下需 `NODE_OPTIONS=--experimental-vm-modules` 让 Jest 支持 `require(esm)`，已写进 `apps/api` 的 `test` 脚本。
   - 分页与角色筛选属性测试：`fast-check` 每项执行 100 组输入（含固定边界案例），生成 0～130 个用户、合法页码与 `pageSize`（1～100）及角色组合；校验精确结果、顺序、筛选总数和密码哈希不泄露，覆盖空结果、尾页、超出末页与 100 条上限。每次生成/缩减前重置专用测试用户，种子账号不受影响。已纳入原有 Jest 与 `pnpm verify`，不需要单独的属性测试框架入口。
   - 单独运行属性测试：`pnpm --filter api test --testNamePattern=属性测试 --showSeed`。失败时 fast-check 会输出 seed、path 和缩减后的反例；测试使用 `jest.getSeed()`，可用 `pnpm --filter api test --testNamePattern=属性测试 --seed=<失败日志中的seed> --showSeed` 重放相同输入序列。
-- 前端 `apps/web/**/*.test.{ts,tsx}`（45 条）：Vitest + jsdom + Testing Library。
+- 前端 `apps/web/**/*.test.{ts,tsx}`（48 条）：Vitest + jsdom + Testing Library。
   - `lib/api.test.ts`：Cookie/no-store、204、ApiError、自动刷新与单飞、迟到 401、失败停止、403/鉴权动作不刷新和刷新网络错误
   - `proxy.test.ts`：无 Cookie 跳登录，仅 access 或 refresh Cookie 时允许 API 完成最终校验
   - `lib/queries.test.ts`：`usersQueryPath` 分页/搜索/角色参数拼接与编码
   - `lib/schemas.test.ts`：Zod 表单规则与中文提示
   - `app/login/page.test.tsx`：空提交显示校验提示、提交成功带 Cookie 调登录并跳转
-  - `app/(admin)/profile/page.test.tsx`：本人资料、字段校验、错误原密码保留登录、成功改密跳登录、退出其他会话的确认与取消、会话错误刷新入口。jsdom 不执行 CSS 退场动画，用例显式模拟 animation/transition 结束事件，不增加超时或跳过断言。
+  - `app/(admin)/profile/page.test.tsx`：本人资料保存成功与失败、字段校验、错误原密码保留登录、成功改密跳登录、退出其他会话的确认/取消/失败重试、超过 5 条会话时翻页、会话错误刷新入口。jsdom 不执行 CSS 动画，用例显式模拟退场事件，并按包含残留 loading 图标的实际可访问名称定位确认按钮，不增加超时或跳过断言。
 - 共享包 `packages/shared` 在 dev/lint/test 前会自动 `tsc` 构建出 `dist`（根脚本与各包 `predev`/`pretest` 已处理）；改完共享类型记得跑 `pnpm --filter @admin-lab/shared build`。
 - 浏览器 E2E `e2e/admin-lab.spec.ts`（8 条）：`@playwright/test`，真 Chromium 走完整链路（浏览器 → Next → API → SQLite）。
   - `pnpm e2e` 流程：构建 shared/api/web（前端带 `NEXT_PUBLIC_API_URL=http://localhost:3101`）→ `e2e/prepare-db.mjs` 重建并 seed 独立测试库 `apps/api/dev.e2e.db` → Playwright 按 `playwright.config.ts` 的 `webServer` 自动拉起 API(3101, `node apps/api/dist/main.js`) 和 Web(3100, `next start`) → 跑用例 → 自动关闭。
   - 用 3100/3101 是为了不和本地正在跑的 `pnpm dev`（3000/3001 + `dev.db`）冲突；`dev.e2e.db` 已 gitignore。
-  - 用例：未登录重定向、密码错误提示、admin CRUD、editor 只读、个人中心改资料与改密、双浏览器退出其他会话、access Cookie 缺失时刷新并轮换、退出清两个 Cookie 后不可再访问。
+  - 用例：未登录重定向、密码错误提示、admin CRUD、editor 只读、个人中心改资料与改密（含改名后用户列表同步）、双浏览器退出其他会话、access Cookie 缺失时刷新并轮换、退出清两个 Cookie 后不可再访问。
   - 首次使用需 `pnpm exec playwright install chromium` 下载浏览器；失败截图/trace 在 `test-results/`（已 gitignore）。
   - 注意：`pnpm e2e` 会以 3101 的 API 地址重新构建 `apps/web/.next`（`next dev` 用 `.next/dev` 不受影响；若之后要默认端口跑 `next start`，先重新 `pnpm build`）；e2e 中的 `nest build` 会清空 `apps/api/dist`，正在跑的 `dev:api` watcher 可能需要重启。
   - 环境标识：`NODE_ENV` 交给 Next 自己管理，不在 shell 全局 export；业务环境用 `APP_ENV`（后端判断 Cookie 是否 Secure）与 `NEXT_PUBLIC_APP_ENV`（仪表盘显示）。Playwright 的 API webServer 显式传 `APP_ENV=development`，保证 http 下 Cookie 不带 Secure。

@@ -627,6 +627,37 @@ describe('Admin Lab API (e2e)', () => {
       expect(JSON.stringify(res.body)).not.toMatch(/userId|refresh|token|hash|password/i);
     });
 
+    it('退出其他会话撤销发生数据库异常时状态不变，双会话仍有效且可重试', async () => {
+      const user = await createTestUser('test_revoke_others_failure');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const otherPair = cookies(await login(user.username, 'test123').expect(200));
+      const otherId = await sessionId(otherPair);
+      const before = await prisma.authSession.findMany({
+        where: { userId: user.id },
+        orderBy: { id: 'asc' },
+      });
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER test_self_revoke_others_failure
+        BEFORE UPDATE OF revokedAt ON AuthSession
+        WHEN NEW.userId = ${user.id} AND OLD.id = '${otherId}'
+          AND OLD.revokedAt IS NULL AND NEW.revokedAt IS NOT NULL
+        BEGIN SELECT RAISE(ABORT, 'test revoke others failure'); END`);
+      try {
+        const res = await revokeOthers(pair[AUTH_COOKIE_NAME]).expect(500);
+        expect(res.headers['set-cookie']).toBeUndefined();
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER test_self_revoke_others_failure');
+      }
+      expect(await prisma.authSession.findMany({
+        where: { userId: user.id },
+        orderBy: { id: 'asc' },
+      })).toEqual(before);
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      await profile(otherPair[AUTH_COOKIE_NAME]).expect(200);
+      await revokeOthers(pair[AUTH_COOKIE_NAME]).expect(204);
+      expect((await profile(otherPair[AUTH_COOKIE_NAME]).expect(401)).body.code).toBe('TOKEN_INVALID');
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+    });
+
     it.each(USER_ROLES)('%s 撤销本人其他会话，当前和他人不变、幂等且旧 access/refresh 均失效', async (role) => {
       const user = await createTestUser(`test_revoke_others_${role}`, role);
       const pair = cookies(await login(user.username, 'test123').expect(200));
