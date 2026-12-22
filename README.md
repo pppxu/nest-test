@@ -2,7 +2,7 @@
 
 用于学习全栈开发的后台管理项目。前端 React + Next.js（App Router），后端 NestJS，pnpm workspace 管理。
 
-> 想了解 AI 如何协作完成需求、测试、审查与回归？见 [开发复盘：AI 协作与验证闭环](docs/ai-development-summary.md)（含流程图与步骤图）。
+> 想了解 AI 如何协作完成需求、测试、审查与回归？见 [开发复盘：AI 协作与验证闭环](docs/ai-development-summary.md)（包含验证流程图、AI 审查发现与操作审计说明）。单独发给别人时可执行 `pnpm docs:html` 导出单文件 HTML。
 
 ## 功能
 
@@ -84,6 +84,7 @@ pnpm dev:api
 | `pnpm verify` | 工具无关的验证入口，按 git 改动范围依次执行类型检查 → Vitest → Jest → Playwright，首个失败即停；`--list` 只看计划，`--all` 跑全部，`--base=<ref>` 与指定提交对比 |
 | `pnpm openapi:generate` | 离线生成 API OpenAPI JSON 与前端类型，不依赖运行中的服务或开发数据库 |
 | `pnpm openapi:check` | 重新生成并比对契约，不覆盖文件；漂移时返回非零，已纳入 verify |
+| `pnpm docs:html` | 把 `docs/ai-development-summary.md` 导出为自包含单文件 HTML（`docs/dist/ai-development-summary.html`，SVG 已内嵌，可直接发给别人用浏览器打开；`docs/dist/` 已被 gitignore） |
 | `pnpm --filter api test` | 仅后端 e2e（自动重建独立测试库 `dev.test.db`，不动 `dev.db`） |
 | `pnpm --filter web test` | 仅前端 Vitest |
 | `pnpm e2e` | Playwright 端到端测试（无头 Chromium，自动构建 + 重建 `dev.e2e.db` + 拉起 3100/3101） |
