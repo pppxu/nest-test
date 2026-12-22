@@ -158,6 +158,181 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/inventory/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询库存流水 */
+        get: operations["inventoryLedgerList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询库存单据 */
+        get: operations["inventoryOrdersList"];
+        put?: never;
+        /** 创建入库/出库草稿单 */
+        post: operations["inventoryOrdersCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询库存单据详情 */
+        get: operations["inventoryOrdersDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/orders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 取消草稿单 */
+        post: operations["inventoryOrdersCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/orders/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 完成草稿单并更新库存与流水 */
+        post: operations["inventoryOrdersComplete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询商品 */
+        get: operations["inventoryProductsList"];
+        put?: never;
+        /** 新增商品 */
+        post: operations["inventoryProductsCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除未被引用的商品 */
+        delete: operations["inventoryProductsDelete"];
+        options?: never;
+        head?: never;
+        /** 更新商品名称、单位或启用状态 */
+        patch: operations["inventoryProductsUpdate"];
+        trace?: never;
+    };
+    "/inventory/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询库存余额 */
+        get: operations["inventoryStockList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/warehouses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询仓库 */
+        get: operations["inventoryWarehousesList"];
+        put?: never;
+        /** 新增仓库 */
+        post: operations["inventoryWarehousesCreate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/warehouses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除未被引用的仓库 */
+        delete: operations["inventoryWarehousesDelete"];
+        options?: never;
+        head?: never;
+        /** 更新仓库名称或启用状态 */
+        patch: operations["inventoryWarehousesUpdate"];
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -222,7 +397,7 @@ export interface components {
             statusCode: number;
         };
         /** @enum {string} */
-        AuditAction: "user.create" | "user.update" | "user.delete" | "profile.update" | "password.change" | "session.revoke_others";
+        AuditAction: "user.create" | "user.update" | "user.delete" | "profile.update" | "password.change" | "session.revoke_others" | "product.create" | "product.update" | "product.delete" | "warehouse.create" | "warehouse.update" | "warehouse.delete" | "stock_order.create" | "stock_order.complete" | "stock_order.cancel";
         AuditChangeDto: {
             /** @description 变更后的值（敏感字段不返回） */
             after?: string;
@@ -254,10 +429,24 @@ export interface components {
             targetType: components["schemas"]["AuditTargetType"];
         };
         /** @enum {string} */
-        AuditTargetType: "user" | "session";
+        AuditTargetType: "user" | "session" | "product" | "warehouse" | "stock_order";
         ChangePasswordDto: {
             currentPassword: string;
             newPassword: string;
+        };
+        CreateProductDto: {
+            /** @default true */
+            active?: boolean;
+            name: string;
+            /** @example SKU-001 */
+            sku: string;
+            unit: string;
+        };
+        CreateStockOrderDto: {
+            lines: components["schemas"]["StockOrderLineInputDto"][];
+            remark?: string;
+            type: components["schemas"]["OrderType"];
+            warehouseId: number;
         };
         CreateUserDto: {
             name: string;
@@ -265,6 +454,13 @@ export interface components {
             /** @default viewer */
             role?: components["schemas"]["UserRole"];
             username: string;
+        };
+        CreateWarehouseDto: {
+            /** @default true */
+            active?: boolean;
+            /** @example WH-EAST */
+            code: string;
+            name: string;
         };
         CurrentUserDto: {
             /** Format: date-time */
@@ -277,7 +473,7 @@ export interface components {
             username: string;
         };
         /** @enum {string} */
-        ErrorCode: "AUTH_REQUIRED" | "TOKEN_INVALID" | "REFRESH_TOKEN_INVALID" | "INVALID_CREDENTIALS" | "CURRENT_PASSWORD_INVALID" | "FORBIDDEN" | "USER_NOT_FOUND" | "USERNAME_TAKEN" | "ADMIN_PROTECTED" | "VALIDATION_FAILED" | "BAD_REQUEST" | "NOT_FOUND" | "INTERNAL_ERROR";
+        ErrorCode: "AUTH_REQUIRED" | "TOKEN_INVALID" | "REFRESH_TOKEN_INVALID" | "INVALID_CREDENTIALS" | "CURRENT_PASSWORD_INVALID" | "FORBIDDEN" | "USER_NOT_FOUND" | "USERNAME_TAKEN" | "ADMIN_PROTECTED" | "PRODUCT_NOT_FOUND" | "PRODUCT_IN_USE" | "SKU_TAKEN" | "WAREHOUSE_NOT_FOUND" | "WAREHOUSE_IN_USE" | "WAREHOUSE_CODE_TAKEN" | "MASTER_DATA_INACTIVE" | "STOCK_ORDER_NOT_FOUND" | "ORDER_STATUS_INVALID" | "INSUFFICIENT_STOCK" | "STOCK_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "BAD_REQUEST" | "NOT_FOUND" | "INTERNAL_ERROR";
         HealthDto: {
             /** @example ok */
             status: string;
@@ -299,8 +495,48 @@ export interface components {
             expiresAt: string;
             id: string;
         };
+        /** @enum {string} */
+        OrderStatus: "DRAFT" | "COMPLETED" | "CANCELLED";
+        /** @enum {string} */
+        OrderType: "inbound" | "outbound";
         PaginatedAuditLogsDto: {
             items: components["schemas"]["AuditLogDto"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            total: number;
+        };
+        PaginatedProductsDto: {
+            items: components["schemas"]["ProductDto"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            total: number;
+        };
+        PaginatedStockDto: {
+            items: components["schemas"]["StockItemDto"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            total: number;
+        };
+        PaginatedStockLedgerDto: {
+            items: components["schemas"]["StockLedgerDto"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            total: number;
+        };
+        PaginatedStockOrdersDto: {
+            items: components["schemas"]["StockOrderDto"][];
             /** Format: int32 */
             page: number;
             /** Format: int32 */
@@ -317,8 +553,27 @@ export interface components {
             /** Format: int32 */
             total: number;
         };
+        PaginatedWarehousesDto: {
+            items: components["schemas"]["WarehouseDto"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            total: number;
+        };
         /** @enum {string} */
-        Permission: "users:read" | "users:stats" | "users:create" | "users:update" | "users:delete" | "users:role:update" | "audit:read";
+        Permission: "users:read" | "users:stats" | "users:create" | "users:update" | "users:delete" | "users:role:update" | "audit:read" | "inventory:read" | "inventory:manage";
+        ProductDto: {
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int32 */
+            id: number;
+            name: string;
+            sku: string;
+            unit: string;
+        };
         PublicUserDto: {
             /** Format: date-time */
             createdAt: string;
@@ -328,6 +583,95 @@ export interface components {
             role: components["schemas"]["UserRole"];
             username: string;
         };
+        StockItemDto: {
+            /** Format: int32 */
+            id: number;
+            /** Format: int32 */
+            productId: number;
+            productName: string;
+            productSku: string;
+            productUnit: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: date-time */
+            updatedAt: string;
+            warehouseCode: string;
+            /** Format: int32 */
+            warehouseId: number;
+            warehouseName: string;
+        };
+        StockLedgerDto: {
+            /**
+             * Format: int32
+             * @description 本次变动后的库存余额
+             */
+            balanceAfter: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int32 */
+            id: number;
+            operatorUsername: string;
+            /** Format: int32 */
+            orderId: number;
+            orderNo: string;
+            /** Format: int32 */
+            productId: number;
+            productName: string;
+            productSku: string;
+            productUnit: string;
+            /**
+             * Format: int32
+             * @description 带符号变动数量：入库为正、出库为负
+             */
+            quantity: number;
+            type: components["schemas"]["OrderType"];
+            warehouseCode: string;
+            /** Format: int32 */
+            warehouseId: number;
+            warehouseName: string;
+        };
+        StockOrderDto: {
+            /** Format: date-time */
+            cancelledAt: string | null;
+            cancelledByUsername: string | null;
+            /** Format: date-time */
+            completedAt: string | null;
+            completedByUsername: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            createdByUsername: string;
+            /** Format: int32 */
+            id: number;
+            lines: components["schemas"]["StockOrderLineDto"][];
+            orderNo: string;
+            remark: string | null;
+            status: components["schemas"]["OrderStatus"];
+            type: components["schemas"]["OrderType"];
+            warehouseCode: string;
+            /** Format: int32 */
+            warehouseId: number;
+            warehouseName: string;
+        };
+        StockOrderLineDto: {
+            /** Format: int32 */
+            id: number;
+            /** Format: int32 */
+            productId: number;
+            productName: string;
+            productSku: string;
+            productUnit: string;
+            /** Format: int32 */
+            quantity: number;
+        };
+        StockOrderLineInputDto: {
+            productId: number;
+            quantity: number;
+        };
+        UpdateProductDto: {
+            active?: boolean;
+            name?: string;
+            unit?: string;
+        };
         UpdateProfileDto: {
             /** @description 姓名，去除首尾空白后校验 */
             name: string;
@@ -336,6 +680,10 @@ export interface components {
             name?: string;
             password?: string;
             role?: components["schemas"]["UserRole"];
+        };
+        UpdateWarehouseDto: {
+            active?: boolean;
+            name?: string;
         };
         /** @enum {string} */
         UserRole: "admin" | "editor" | "viewer";
@@ -348,6 +696,15 @@ export interface components {
             total: number;
             /** Format: int32 */
             viewer: number;
+        };
+        WarehouseDto: {
+            active: boolean;
+            code: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int32 */
+            id: number;
+            name: string;
         };
     };
     responses: never;
@@ -720,6 +1077,590 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthDto"];
+                };
+            };
+        };
+    };
+    inventoryLedgerList: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                productId?: number;
+                type?: components["schemas"]["OrderType"];
+                warehouseId?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedStockLedgerDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryOrdersList: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                /** @description 按单据明细中的商品筛选 */
+                productId?: number;
+                status?: components["schemas"]["OrderStatus"];
+                type?: components["schemas"]["OrderType"];
+                warehouseId?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedStockOrdersDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryOrdersCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStockOrderDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockOrderDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryOrdersDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockOrderDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryOrdersCancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockOrderDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryOrdersComplete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockOrderDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryProductsList: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                /** @description 按 SKU 或名称模糊匹配 */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedProductsDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryProductsCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProductDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryProductsDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryProductsUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProductDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryStockList: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                productId?: number;
+                warehouseId?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedStockDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryWarehousesList: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                /** @description 按仓库编码或名称模糊匹配 */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedWarehousesDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryWarehousesCreate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWarehouseDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WarehouseDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryWarehousesDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    inventoryWarehousesUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWarehouseDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WarehouseDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
         };

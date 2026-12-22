@@ -9,9 +9,20 @@ import {
   HealthDto,
   LoginResultDto,
   PaginatedAuditLogsDto,
+  PaginatedProductsDto,
+  PaginatedStockDto,
+  PaginatedStockLedgerDto,
+  PaginatedStockOrdersDto,
   PaginatedUsersDto,
+  PaginatedWarehousesDto,
+  ProductDto,
   PublicUserDto,
+  StockItemDto,
+  StockLedgerDto,
+  StockOrderDto,
+  StockOrderLineDto,
   UserStatsDto,
+  WarehouseDto,
 } from './contracts/api.dto';
 
 // 运行时 UI 与离线生成共用同一个文档构建入口。
@@ -23,6 +34,7 @@ export function createOpenApiDocument(app: INestApplication) {
     .addTag('auth', '登录、刷新、退出与当前用户')
     .addTag('users', '用户列表、统计与管理')
     .addTag('audit', '操作审计查询（管理员）')
+    .addTag('inventory', '库存管理：商品、仓库、库存、单据与流水')
     .addTag('health', '服务健康检查')
     .addCookieAuth(AUTH_COOKIE_NAME, { type: 'apiKey', description: '访问令牌（HttpOnly Cookie）' }, 'accessToken')
     .addCookieAuth(REFRESH_COOKIE_NAME, { type: 'apiKey', description: '刷新令牌（HttpOnly Cookie）' }, 'refreshToken')
@@ -39,6 +51,17 @@ export function createOpenApiDocument(app: INestApplication) {
       AuditChangeDto,
       AuditLogDto,
       PaginatedAuditLogsDto,
+      ProductDto,
+      PaginatedProductsDto,
+      WarehouseDto,
+      PaginatedWarehousesDto,
+      StockItemDto,
+      PaginatedStockDto,
+      StockOrderLineDto,
+      StockOrderDto,
+      PaginatedStockOrdersDto,
+      StockLedgerDto,
+      PaginatedStockLedgerDto,
       HealthDto,
       ApiErrorDto,
     ],

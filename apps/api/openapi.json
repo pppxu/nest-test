@@ -859,6 +859,1054 @@
           "auth"
         ]
       }
+    },
+    "/inventory/products": {
+      "get": {
+        "operationId": "inventoryProductsList",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "按 SKU 或名称模糊匹配",
+            "schema": {
+              "maxLength": 50,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedProductsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "分页查询商品",
+        "tags": [
+          "inventory"
+        ]
+      },
+      "post": {
+        "operationId": "inventoryProductsCreate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "新增商品",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/products/{id}": {
+      "patch": {
+        "operationId": "inventoryProductsUpdate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "更新商品名称、单位或启用状态",
+        "tags": [
+          "inventory"
+        ]
+      },
+      "delete": {
+        "operationId": "inventoryProductsDelete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "删除未被引用的商品",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/warehouses": {
+      "get": {
+        "operationId": "inventoryWarehousesList",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "按仓库编码或名称模糊匹配",
+            "schema": {
+              "maxLength": 50,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedWarehousesDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "分页查询仓库",
+        "tags": [
+          "inventory"
+        ]
+      },
+      "post": {
+        "operationId": "inventoryWarehousesCreate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWarehouseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "新增仓库",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/warehouses/{id}": {
+      "patch": {
+        "operationId": "inventoryWarehousesUpdate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWarehouseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "更新仓库名称或启用状态",
+        "tags": [
+          "inventory"
+        ]
+      },
+      "delete": {
+        "operationId": "inventoryWarehousesDelete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "删除未被引用的仓库",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/stock": {
+      "get": {
+        "operationId": "inventoryStockList",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "warehouseId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedStockDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "分页查询库存余额",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/ledger": {
+      "get": {
+        "operationId": "inventoryLedgerList",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/OrderType"
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "warehouseId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedStockLedgerDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "分页查询库存流水",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/orders": {
+      "get": {
+        "operationId": "inventoryOrdersList",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/OrderType"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/OrderStatus"
+            }
+          },
+          {
+            "name": "warehouseId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "description": "按单据明细中的商品筛选",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedStockOrdersDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "分页查询库存单据",
+        "tags": [
+          "inventory"
+        ]
+      },
+      "post": {
+        "operationId": "inventoryOrdersCreate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStockOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockOrderDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "创建入库/出库草稿单",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/orders/{id}": {
+      "get": {
+        "operationId": "inventoryOrdersDetail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockOrderDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "查询库存单据详情",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/orders/{id}/complete": {
+      "post": {
+        "operationId": "inventoryOrdersComplete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockOrderDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "完成草稿单并更新库存与流水",
+        "tags": [
+          "inventory"
+        ]
+      }
+    },
+    "/inventory/orders/{id}/cancel": {
+      "post": {
+        "operationId": "inventoryOrdersCancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockOrderDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "summary": "取消草稿单",
+        "tags": [
+          "inventory"
+        ]
+      }
     }
   },
   "info": {
@@ -879,6 +1927,10 @@
     {
       "name": "audit",
       "description": "操作审计查询（管理员）"
+    },
+    {
+      "name": "inventory",
+      "description": "库存管理：商品、仓库、库存、单据与流水"
     },
     {
       "name": "health",
@@ -936,6 +1988,17 @@
           "USER_NOT_FOUND",
           "USERNAME_TAKEN",
           "ADMIN_PROTECTED",
+          "PRODUCT_NOT_FOUND",
+          "PRODUCT_IN_USE",
+          "SKU_TAKEN",
+          "WAREHOUSE_NOT_FOUND",
+          "WAREHOUSE_IN_USE",
+          "WAREHOUSE_CODE_TAKEN",
+          "MASTER_DATA_INACTIVE",
+          "STOCK_ORDER_NOT_FOUND",
+          "ORDER_STATUS_INVALID",
+          "INSUFFICIENT_STOCK",
+          "STOCK_LIMIT_EXCEEDED",
           "VALIDATION_FAILED",
           "BAD_REQUEST",
           "NOT_FOUND",
@@ -1133,14 +2196,26 @@
           "user.delete",
           "profile.update",
           "password.change",
-          "session.revoke_others"
+          "session.revoke_others",
+          "product.create",
+          "product.update",
+          "product.delete",
+          "warehouse.create",
+          "warehouse.update",
+          "warehouse.delete",
+          "stock_order.create",
+          "stock_order.complete",
+          "stock_order.cancel"
         ]
       },
       "AuditTargetType": {
         "type": "string",
         "enum": [
           "user",
-          "session"
+          "session",
+          "product",
+          "warehouse",
+          "stock_order"
         ]
       },
       "AuditChangeDto": {
@@ -1291,7 +2366,9 @@
           "users:update",
           "users:delete",
           "users:role:update",
-          "audit:read"
+          "audit:read",
+          "inventory:read",
+          "inventory:manage"
         ]
       },
       "CurrentUserDto": {
@@ -1402,6 +2479,654 @@
           "createdAt",
           "expiresAt",
           "current"
+        ]
+      },
+      "ProductDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "sku": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "sku",
+          "name",
+          "unit",
+          "active",
+          "createdAt"
+        ]
+      },
+      "PaginatedProductsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "CreateProductDto": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 30,
+            "example": "SKU-001"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10
+          },
+          "active": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "unit"
+        ]
+      },
+      "UpdateProductDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WarehouseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "active",
+          "createdAt"
+        ]
+      },
+      "PaginatedWarehousesDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WarehouseDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "CreateWarehouseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20,
+            "example": "WH-EAST"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "active": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ]
+      },
+      "UpdateWarehouseDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StockItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "productId": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "productSku": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productUnit": {
+            "type": "string"
+          },
+          "warehouseId": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "warehouseCode": {
+            "type": "string"
+          },
+          "warehouseName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 0
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "productId",
+          "productSku",
+          "productName",
+          "productUnit",
+          "warehouseId",
+          "warehouseCode",
+          "warehouseName",
+          "quantity",
+          "updatedAt"
+        ]
+      },
+      "PaginatedStockDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "OrderType": {
+        "type": "string",
+        "enum": [
+          "inbound",
+          "outbound"
+        ]
+      },
+      "StockLedgerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "orderId": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderType"
+              }
+            ]
+          },
+          "productId": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "productSku": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productUnit": {
+            "type": "string"
+          },
+          "warehouseId": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "warehouseCode": {
+            "type": "string"
+          },
+          "warehouseName": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "int32",
+            "description": "带符号变动数量：入库为正、出库为负"
+          },
+          "balanceAfter": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 0,
+            "description": "本次变动后的库存余额"
+          },
+          "operatorUsername": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "orderId",
+          "orderNo",
+          "type",
+          "productId",
+          "productSku",
+          "productName",
+          "productUnit",
+          "warehouseId",
+          "warehouseCode",
+          "warehouseName",
+          "quantity",
+          "balanceAfter",
+          "operatorUsername",
+          "createdAt"
+        ]
+      },
+      "PaginatedStockLedgerDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockLedgerDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "OrderStatus": {
+        "type": "string",
+        "enum": [
+          "DRAFT",
+          "COMPLETED",
+          "CANCELLED"
+        ]
+      },
+      "StockOrderLineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "productId": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "productSku": {
+            "type": "string"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productUnit": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "productId",
+          "productSku",
+          "productName",
+          "productUnit",
+          "quantity"
+        ]
+      },
+      "StockOrderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "orderNo": {
+            "type": "string"
+          },
+          "type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderType"
+              }
+            ]
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderStatus"
+              }
+            ]
+          },
+          "warehouseId": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "warehouseCode": {
+            "type": "string"
+          },
+          "warehouseName": {
+            "type": "string"
+          },
+          "remark": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdByUsername": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "completedByUsername": {
+            "type": "string",
+            "nullable": true
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "cancelledByUsername": {
+            "type": "string",
+            "nullable": true
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockOrderLineDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "orderNo",
+          "type",
+          "status",
+          "warehouseId",
+          "warehouseCode",
+          "warehouseName",
+          "remark",
+          "createdByUsername",
+          "createdAt",
+          "completedAt",
+          "completedByUsername",
+          "cancelledAt",
+          "cancelledByUsername",
+          "lines"
+        ]
+      },
+      "PaginatedStockOrdersDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockOrderDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 0
+          },
+          "page": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ]
+      },
+      "StockOrderLineInputDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          }
+        },
+        "required": [
+          "productId",
+          "quantity"
+        ]
+      },
+      "CreateStockOrderDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderType"
+              }
+            ]
+          },
+          "warehouseId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "remark": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "lines": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockOrderLineInputDto"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "warehouseId",
+          "lines"
         ]
       }
     }

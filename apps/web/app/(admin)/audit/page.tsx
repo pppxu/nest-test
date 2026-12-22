@@ -43,6 +43,15 @@ const ACTION_TAG_COLORS: Record<AuditAction, string> = {
   'profile.update': 'blue',
   'password.change': 'orange',
   'session.revoke_others': 'default',
+  'product.create': 'green',
+  'product.update': 'blue',
+  'product.delete': 'red',
+  'warehouse.create': 'green',
+  'warehouse.update': 'blue',
+  'warehouse.delete': 'red',
+  'stock_order.create': 'blue',
+  'stock_order.complete': 'green',
+  'stock_order.cancel': 'orange',
 };
 
 export default function AuditPage() {
@@ -165,6 +174,8 @@ export default function AuditPage() {
         />
         <Select
           allowClear
+          showSearch
+          optionFilterProp="label"
           placeholder="全部动作"
           aria-label="按动作筛选"
           value={filter.action || undefined}

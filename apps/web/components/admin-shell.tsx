@@ -4,6 +4,7 @@ import {
   AppstoreOutlined,
   AuditOutlined,
   DashboardOutlined,
+  DatabaseOutlined,
   LayoutOutlined,
   LogoutOutlined,
   PicLeftOutlined,
@@ -25,6 +26,7 @@ const NAV_ITEMS: {
 }[] = [
   { key: '/dashboard', label: '仪表盘', icon: <DashboardOutlined /> },
   { key: '/users', label: '用户管理', icon: <TeamOutlined /> },
+  { key: '/inventory', label: '库存管理', icon: <DatabaseOutlined />, permission: 'inventory:read' },
   { key: '/audit', label: '操作审计', icon: <AuditOutlined />, permission: 'audit:read' },
   { key: '/profile', label: '个人中心', icon: <UserOutlined /> },
 ];

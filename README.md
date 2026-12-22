@@ -12,7 +12,8 @@
 - 仪表盘：用户统计 + API 健康检查
 - 个人中心：修改本人姓名、原密码验证后改密、查看有效登录会话与退出其他会话
 - 用户管理：分页、搜索（用户名/姓名）、角色筛选、新增、编辑（姓名/角色/密码）、删除（SQLite + Prisma 持久化，数据文件 `apps/api/dev.db`）
-- 操作审计：记录谁修改了什么（用户增改删、本人资料、改密、退出其他会话），保存操作者、对象、时间与字段前后值；管理员 `/audit` 分页查询并按动作、操作者、对象类型筛选；密码只标记已变更，不记录明文、哈希或令牌
+- 操作审计：记录谁修改了什么（用户增改删、本人资料、改密、退出其他会话、库存主数据与库存单据），保存操作者、对象、时间与字段前后值；管理员 `/audit` 分页查询并按动作、操作者、对象类型筛选；密码只标记已变更，不记录明文、哈希或令牌
+- 库存管理（供应链最小闭环）：商品/仓库主数据、入库/出库单据（草稿→完成/取消）、库存余额与只追加流水；完成单据同事务更新库存、流水与审计，出库条件扣减防超卖；`/inventory` 分页并按商品/仓库/类型/状态筛选，按 `inventory:read`/`inventory:manage` 控制读写
 - 服务端数据用 `@tanstack/react-query` 统一管理：30 秒 `staleTime`、翻页保留上一页数据、写操作后 invalidate 列表/统计/profile；401 自动刷新一次，刷新失效才清理 Cookie 并跳登录
 - 表单校验：前端 React Hook Form + Zod（antd 输入组件用 `Controller` 接入），后端 class-validator DTO
 - 共享领域常量：`@admin-lab/shared` 统一角色、权限点、Cookie 名与错误码；API 请求/响应类型由后端 OpenAPI 生成，契约漂移纳入 `pnpm verify`
@@ -28,6 +29,7 @@ admin-lab/
 │   │       ├── auth/     # 登录、刷新、会话撤销、JWT / PermissionsGuard
 │   │       ├── audit/    # 操作审计记录、查询与权限
 │   │       ├── common/   # ApiException、全局异常过滤器
+│   │       ├── inventory/ # 商品、仓库、库存、单据与流水
 │   │       ├── prisma/   # PrismaService（SQLite 适配器）
 │   │       └── users/    # 用户 CRUD
 │   └── web/        # Next.js 前端（端口 3000，UI 用 Ant Design v6）
@@ -35,7 +37,7 @@ admin-lab/
 │       ├── app/
 │       │   ├── providers.tsx # QueryClientProvider + ConfigProvider(zhCN) + AntdRegistry
 │       │   ├── login/    # 登录页
-│       │   └── (admin)/  # 后台布局、仪表盘、用户管理、操作审计、个人中心
+│       │   └── (admin)/  # 后台布局、仪表盘、用户管理、库存管理、操作审计、个人中心
 │       └── lib/          # api client、React Query hooks、Zod 表单规则、类型
 ├── packages/
 │   └── shared/     # @admin-lab/shared：角色、权限点、Cookie 名、错误码
@@ -57,6 +59,7 @@ pnpm dev
 > 改 `prisma/schema.prisma` 后执行 `pnpm --filter api db:migrate --name 描述` 生成并应用迁移。
 > 已有项目升级本次鉴权功能：先 `pnpm install`，再 `pnpm --filter api db:deploy` 应用已有迁移，最后 `pnpm dev`；只新增会话/刷新凭据表，不重置用户数据。旧 JWT 不含 sessionId，需要重新登录。验证过程中只迁移了独立测试库，开发库仍需你执行此步骤。
 > 升级操作审计：同样执行 `pnpm --filter api db:deploy` 应用新增的 `AuditLog` 表迁移，不重置现有用户、会话与审计数据。
+> 升级库存管理：执行 `pnpm --filter api db:deploy` 应用新增的 `Product`、`Warehouse`、`Stock`、`StockOrder`、`StockOrderLine`、`StockLedger` 表迁移，不重置现有数据。
 > 查看数据：`pnpm db:view` 后浏览器打开 http://127.0.0.1:4000（只看本地开发库）；也可用 `sqlite3 apps/api/dev.db ".tables"` 或 DBX 打开 `apps/api/dev.db`。Prisma 7 自带的 `prisma studio` 暂不支持 SQLite。
 
 - 前端：http://localhost:3000
@@ -110,7 +113,22 @@ pnpm dev:api
 | POST | `/users` | `users:create` | 新增用户；创建非 viewer 角色额外需要 `users:role:update` |
 | PATCH | `/users/:id` | `users:update` | 修改姓名/密码；提交角色还需 `users:role:update`；内置 admin 不可改角色 |
 | DELETE | `/users/:id` | `users:delete` | 删除用户（204；内置 admin 不可删） |
-| GET | `/audit-logs` | `audit:read`（仅 admin） | 操作审计分页列表，按时间倒序；可选查询参数 `page`、`pageSize`、`action`（动作枚举）、`actor`（操作者用户名模糊匹配）、`targetType`（`user/session`） |
+| GET | `/audit-logs` | `audit:read`（仅 admin） | 操作审计分页列表，按时间倒序；可选查询参数 `page`、`pageSize`、`action`（动作枚举）、`actor`（操作者用户名模糊匹配）、`targetType`（`user/session/product/warehouse/stock_order`） |
+| GET | `/inventory/products` | `inventory:read` | 商品分页列表；`search` 匹配 SKU/名称 |
+| POST | `/inventory/products` | `inventory:manage` | 新增商品（201）；SKU 唯一 |
+| PATCH | `/inventory/products/:id` | `inventory:manage` | 修改名称/单位/启用状态 |
+| DELETE | `/inventory/products/:id` | `inventory:manage` | 删除未被库存/单据/流水引用的商品（204） |
+| GET | `/inventory/warehouses` | `inventory:read` | 仓库分页列表；`search` 匹配编码/名称 |
+| POST | `/inventory/warehouses` | `inventory:manage` | 新增仓库（201）；编码唯一 |
+| PATCH | `/inventory/warehouses/:id` | `inventory:manage` | 修改仓库名称/启用状态 |
+| DELETE | `/inventory/warehouses/:id` | `inventory:manage` | 删除未被库存/单据/流水引用的仓库（204） |
+| GET | `/inventory/stock` | `inventory:read` | 库存余额分页列表，可选 `productId`、`warehouseId` |
+| GET | `/inventory/orders` | `inventory:read` | 库存单据分页列表，可选 `type`、`status`、`warehouseId`、`productId`（按明细商品筛选） |
+| GET | `/inventory/orders/:id` | `inventory:read` | 单据详情（含明细） |
+| POST | `/inventory/orders` | `inventory:manage` | 创建入库/出库草稿单（201），不改变库存 |
+| POST | `/inventory/orders/:id/complete` | `inventory:manage` | 完成草稿单（200），同事务更新库存、流水与审计 |
+| POST | `/inventory/orders/:id/cancel` | `inventory:manage` | 取消草稿单（200），不改变库存 |
+| GET | `/inventory/ledger` | `inventory:read` | 库存流水分页列表，可选 `type`、`productId`、`warehouseId` |
 
 鉴权方式：登录写入 `admin_lab_token`（access JWT，15 分钟）和 `admin_lab_refresh`（随机令牌，会话绝对有效期 7 天）；均为 HttpOnly、`SameSite=Lax`、`Path=/`，`APP_ENV=production` 时使用 Secure。Cookie 名来自共享包，响应体不返回令牌。接口仍支持 access token 的 `Authorization: Bearer <token>` 以便调试，但每次请求也必须通过服务端会话校验。
 
@@ -121,7 +139,7 @@ access 失效时 `apiFetch` 调 `/auth/refresh`，成功后重试原请求一次
 - `AuthSession` 保存用户、绝对过期时间与撤销状态；`RefreshToken` 仅保存 SHA-256 哈希、所属会话及消费状态，不保存明文令牌。
 - refresh 每次只能消费一次；重放已消费的 token 会撤销整个会话。旧 access token、最新 refresh token 都会随之失效。多个标签页同时刷新可能触发严格重放保护，需要重新登录；当前单飞协调限定同一页面。
 - 登出撤销当前会话；修改密码撤销该用户全部会话；删除用户级联删除会话。角色修改后，下一次请求按数据库中的新角色授权，不信任 JWT 中的旧角色。
-- 权限点：`users:read`、`users:stats`、`users:create`、`users:update`、`users:delete`、`users:role:update`、`audit:read`。admin 全部，editor/viewer 只有前两项；不新增权限管理页面。
+- 权限点：`users:read`、`users:stats`、`users:create`、`users:update`、`users:delete`、`users:role:update`、`audit:read`、`inventory:read`、`inventory:manage`。admin 全部；editor/viewer 拥有 `users:read`、`users:stats`、`inventory:read`，其余仅 admin；不新增权限管理页面。
 - 浏览器非安全方法的 Origin 必须是配置的前端或 API 自身地址，防止跨来源刷新、登出与写操作；无 Origin 的 curl/Supertest 调试不受影响。
 
 ### 个人中心
@@ -134,9 +152,20 @@ access 失效时 `apiFetch` 调 `/auth/refresh`，成功后重试原请求一次
 
 ### 操作审计
 
-`AuditLog` 只追加、不与用户建外键，保存操作者 id/用户名与对象类型/标识/名称快照，用户后续改名或删除不影响历史记录。记录的动作：`user.create`、`user.update`、`user.delete`、`profile.update`、`password.change`、`session.revoke_others`；每条包含操作者、对象、时间与 `changes` 字段数组——普通字段记录 `before/after`，密码字段只记录 `{ field: 'password', changed: true }`，不保存明文、哈希或访问/刷新令牌。没有实际字段变化的更新、没有其他会话时的重复退出不产生记录。
+`AuditLog` 只追加、不与用户建外键，保存操作者 id/用户名与对象类型/标识/名称快照，用户后续改名或删除不影响历史记录。记录的动作：`user.create`、`user.update`、`user.delete`、`profile.update`、`password.change`、`session.revoke_others`，以及库存模块的 `product.create/update/delete`、`warehouse.create/update/delete`、`stock_order.create/complete/cancel`；每条包含操作者、对象、时间与 `changes` 字段数组——普通字段记录 `before/after`，密码字段只记录 `{ field: 'password', changed: true }`，不保存明文、哈希或访问/刷新令牌。没有实际字段变化的更新、没有其他会话时的重复退出不产生记录。
 
 业务写入与审计在同一 Prisma 事务中提交：业务失败或审计写入失败都会整体回滚，不会出现“改了却未记录”或“记录了却未改”。`/audit` 仅拥有 `audit:read` 的 admin 可访问（未登录由 `proxy.ts` 重定向登录页）；editor/viewer 调 `/audit-logs` 返回 403，导航不显示入口，直接访问页面显示无权提示。页面支持分页、按动作/对象类型下拉筛选、操作者用户名搜索（防抖 300ms）与刷新，写操作成功后自动失效审计查询缓存。
+
+### 库存管理
+
+供应链最小闭环：`Product`（商品）+ `Warehouse`（仓库）→ `StockOrder`/`StockOrderLine`（入库/出库单据）→ `Stock`（库存余额）→ `StockLedger`（流水）。
+
+- **主数据**：商品 SKU、仓库编码唯一；支持改名/改单位（商品）/启停用与删除；被库存、单据或流水引用时返回 `PRODUCT_IN_USE` / `WAREHOUSE_IN_USE`（409），不允许删除，以保留历史可追溯。
+- **单据流程**：`POST /inventory/orders` 创建 `DRAFT` 草稿（单号 `IN-000001` / `OUT-000001` 由自增 id 生成），草稿不改变库存；创建时校验仓库与商品存在且启用、明细至少一行、数量为正整数且同一商品不可重复。`DRAFT` 可完成或取消，`COMPLETED` / `CANCELLED` 后不可再次操作（`ORDER_STATUS_INVALID`，409）。
+- **完成单据（同事务）**：条件更新状态取得写锁 → 入库累加库存（upsert），出库用 `quantity >= 需求` 条件扣减；每行写入 `StockLedger`（带符号数量、变动后余额、操作者快照）→ 写入审计；任一步失败（含多行明细中某行库存不足 `INSUFFICIENT_STOCK`，409）整单回滚，库存、流水与状态不变。并发完成同一草稿只有一个成功，并发出库不会把库存扣成负数。
+- **查询与页面**：`/inventory` 仅 `inventory:read` 可访问（三个角色都有），`inventory:manage` 控制写按钮与接口（仅 admin）；页面分商品、仓库、库存、库存单据、库存流水五个标签页，支持分页与按商品/仓库/类型/状态筛选。库存只能通过完成单据变动，页面不提供直接改库存入口；库存与库存流水写入后自动失效 `['inventory']` 与 `['audit-logs']` 缓存。
+- **数量边界**：单行数量限制 1～1,000,000（前后端一致），入库累加后超过库存上限（2,147,483,647）返回 `STOCK_LIMIT_EXCEEDED`（400）并整单回滚，避免 32 位溢出变成 500。
+- **已知限制（学习项目）**：单据/筛选里的商品与仓库下拉一次加载前 100 条主数据（`pageSize` 上限 100），主数据超过 100 条时需后续接服务端搜索。当前 `better-sqlite3` 适配器为单连接，交互式事务持有连接期间其他查询会复用同一连接，不适合高并发读写；生产场景应迁移 PostgreSQL（学习路线第 1 项）。
 
 ### OpenAPI 契约
 
@@ -165,13 +194,20 @@ API 启动后提供 `/docs`（Swagger UI）和 `/docs-json`（JSON）。后端 D
 | `USER_NOT_FOUND` | 404 | 用户不存在 |
 | `USERNAME_TAKEN` | 409 | 用户名已存在 |
 | `ADMIN_PROTECTED` | 400 | 内置管理员受保护（不可删除、不可改角色） |
+| `PRODUCT_NOT_FOUND` / `WAREHOUSE_NOT_FOUND` / `STOCK_ORDER_NOT_FOUND` | 404 | 商品/仓库/库存单据不存在 |
+| `SKU_TAKEN` / `WAREHOUSE_CODE_TAKEN` | 409 | SKU 或仓库编码已存在 |
+| `PRODUCT_IN_USE` / `WAREHOUSE_IN_USE` | 409 | 商品或仓库已被库存/单据/流水引用，不可删除 |
+| `MASTER_DATA_INACTIVE` | 400 | 创建单据时商品或仓库已停用 |
+| `ORDER_STATUS_INVALID` | 409 | 仅草稿单可完成或取消，重复操作被拒绝 |
+| `INSUFFICIENT_STOCK` | 409 | 出库库存不足，整单回滚且不写流水 |
+| `STOCK_LIMIT_EXCEEDED` | 400 | 入库累加后库存超过系统上限，整单回滚 |
 | `BAD_REQUEST` / `NOT_FOUND` / `INTERNAL_ERROR` | 400/404/500 | 兜底通用码 |
 
 实现：业务异常抛 `ApiException(code, message, status)`（`apps/api/src/common/api-exception.ts`），全局 `ApiExceptionFilter` 统一输出；错误码集中在共享包 `packages/shared`（`@admin-lab/shared`）；API 契约类型由 OpenAPI 生成；前端 `ApiError` 同时携带 `status`、`message`、`code`。
 
-权限：`UsersController` 使用 `JwtAuthGuard` 校验会话，再由 `PermissionsGuard` 检查 `@Permissions(...)`。列表需要 `users:read`，统计需要 `users:stats`；写接口分别需要对应权限，PATCH 的角色字段额外受保护。前端只负责隐藏入口，最终安全边界始终在后端。
+权限：`UsersController` 使用 `JwtAuthGuard` 校验会话，再由 `PermissionsGuard` 检查 `@Permissions(...)`。列表需要 `users:read`，统计需要 `users:stats`；写接口分别需要对应权限，PATCH 的角色字段额外受保护。库存接口（`/inventory`）读需要 `inventory:read`、写需要 `inventory:manage`，审计接口需要 `audit:read`。前端只负责隐藏入口，最终安全边界始终在后端。
 
-数据请求与缓存：接口响应统一 `Cache-Control: no-store` 且关闭 ETag，不产生 304；前端不再手写请求缓存，统一交给 React Query（`apps/web/lib/queries.ts`）——查询 `staleTime: 30s`、不重试、不随窗口聚焦重拉；列表翻页用 `keepPreviousData`；新增/编辑/删除成功后 invalidate `['users']` 与 `['user-stats']`；自动刷新后查询或 mutation 仍返回 401 时，`Providers` 的全局处理器调用登出接口清 Cookie、清空缓存并跳 `/login`。开发模式 StrictMode 的 effect 双跑也会被 React Query 的请求去重合并成一次。
+数据请求与缓存：接口响应统一 `Cache-Control: no-store` 且关闭 ETag，不产生 304；前端不再手写请求缓存，统一交给 React Query（`apps/web/lib/queries.ts`）——查询 `staleTime: 30s`、不重试、不随窗口聚焦重拉；列表翻页用 `keepPreviousData`；新增/编辑/删除成功后 invalidate `['users']`、`['user-stats']` 与 `['audit-logs']`，库存写操作成功后 invalidate `['inventory']` 与 `['audit-logs']`；自动刷新后查询或 mutation 仍返回 401 时，`Providers` 的全局处理器调用登出接口清 Cookie、清空缓存并跳 `/login`。开发模式 StrictMode 的 effect 双跑也会被 React Query 的请求去重合并成一次。
 
 ## 环境变量
 
@@ -191,32 +227,35 @@ API 启动后提供 `/docs`（Swagger UI）和 `/docs-json`（JSON）。后端 D
 
 ## 测试
 
-- 后端 `apps/api/test/app.e2e-spec.ts`（123 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计、操作审计等）。
+- 后端 `apps/api/test/app.e2e-spec.ts`（135 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计、操作审计、库存管理等）。
   - `test/global-setup.js` 每次先用 Prisma 迁移 + seed 重建独立测试库 `apps/api/dev.test.db`；`test/setup-env.js` 在任何模块加载前把 `DATABASE_URL` 指向它，`@nestjs/config` 不会覆盖已存在的环境变量，因此不会碰 `dev.db`。
   - 个人中心回归用例：三角色只能改本人资料、姓名边界、原密码校验与改密事务回滚/竞态、只查询本人的有效会话、退出其他会话保留当前、撤销发生数据库异常时状态不变且可重试、无登录与外部 Origin 拦截。
   - 操作审计回归用例：401/403 与 `audit:read` 权限声明、用户增改删与个人中心操作留痕及字段前后值、无变化或失败操作不留痕、审计写入失败时业务与会话整体回滚（含本人资料修改）、分页倒序与动作/操作者/对象类型筛选、非法参数合并提示、数据库与响应不泄露密码/哈希/令牌、OpenAPI 契约（不含密码字段）。
+  - 库存管理回归用例：401/403 与读/写权限点；商品/仓库 CRUD、首尾空白 trim、唯一键冲突（含并发创建）与被单据/库存引用禁删；草稿校验（空明细、重复商品、数量上下限、停用主数据）与草稿不改库存；入库/出库库存与流水同事务、多行明细任一不足整单回滚、入库超上限回滚；并发完成同一单、完成与取消并发、并发出库防负库存；审计写入失败回滚；库存/单据/流水分页与按商品/仓库/类型/状态筛选、非法参数 400 与 OpenAPI 契约。
   - 新增会话/权限/契约用例：轮换、重放撤销、并发刷新、过期/登出/改密/删除失效、实时角色权限、Origin 拦截、OpenAPI 响应、可选字段拒绝 null，以及登录改密竞争与刷新失败回滚。事务回滚测试会刻意触发数据库错误并产生 `unhandled exception` 日志，只要对应测试通过即为预期；不需要修改产品日志来隐藏它。
   - Nest 12 的包是 ESM，Node 24 下需 `NODE_OPTIONS=--experimental-vm-modules` 让 Jest 支持 `require(esm)`，已写进 `apps/api` 的 `test` 脚本。
   - 分页与角色筛选属性测试：`fast-check` 每项执行 100 组输入（含固定边界案例），生成 0～130 个用户、合法页码与 `pageSize`（1～100）及角色组合；校验精确结果、顺序、筛选总数和密码哈希不泄露，覆盖空结果、尾页、超出末页与 100 条上限。每次生成/缩减前重置专用测试用户，种子账号不受影响。已纳入原有 Jest 与 `pnpm verify`，不需要单独的属性测试框架入口。
   - 单独运行属性测试：`pnpm --filter api test --testNamePattern=属性测试 --showSeed`。失败时 fast-check 会输出 seed、path 和缩减后的反例；测试使用 `jest.getSeed()`，可用 `pnpm --filter api test --testNamePattern=属性测试 --seed=<失败日志中的seed> --showSeed` 重放相同输入序列。
-- 前端 `apps/web/**/*.test.{ts,tsx}`（60 条）：Vitest + jsdom + Testing Library。
+- 前端 `apps/web/**/*.test.{ts,tsx}`（73 条）：Vitest + jsdom + Testing Library。
   - `lib/api.test.ts`：Cookie/no-store、204、ApiError、自动刷新与单飞、迟到 401、失败停止、403/鉴权动作不刷新和刷新网络错误
-  - `proxy.test.ts`：无 Cookie 跳登录（含操作审计），仅 access 或 refresh Cookie 时允许 API 完成最终校验
-  - `lib/queries.test.ts`：`usersQueryPath` 与 `auditLogsQueryPath` 的分页/筛选参数拼接与编码
-  - `lib/audit.test.ts`：审计变更格式化——姓名/角色前后值、新增与删除单侧快照、密码只显示已变更、未知字段兜底
-  - `lib/schemas.test.ts`：Zod 表单规则与中文提示
+  - `proxy.test.ts`：无 Cookie 跳登录（含操作审计与库存管理），仅 access 或 refresh Cookie 时允许 API 完成最终校验
+  - `lib/queries.test.ts`：`usersQueryPath`、`auditLogsQueryPath` 与库存商品/仓库/库存/单据/流水查询路径的分页/筛选参数拼接与编码
+  - `lib/audit.test.ts`：审计变更格式化——姓名/角色前后值、新增与删除单侧快照、密码只显示已变更、库存启用状态/单据类型与状态翻译、未知字段兜底
+  - `lib/inventory.test.ts`：单据类型/状态标签、单据明细摘要与流水正负号展示
+  - `lib/schemas.test.ts`：Zod 表单规则与中文提示（含商品/仓库/单据明细校验）
   - `app/login/page.test.tsx`：空提交显示校验提示、提交成功带 Cookie 调登录并跳转
   - `app/(admin)/audit/page.test.tsx`：管理员看到操作者/动作/对象/格式化变更、无 `audit:read` 时显示无权提示且不请求、错误刷新、操作者搜索防抖、切换分页后选择动作筛选回到第一页
+  - `app/(admin)/inventory/page.test.tsx`：无 `inventory:read` 显示无权；管理员看到管理入口；只读角色看到提示且不显示新增/编辑/删除；库存单据标签页展示格式化明细与状态
   - `app/(admin)/profile/page.test.tsx`：本人资料保存成功与失败、字段校验、错误原密码保留登录、成功改密跳登录、退出其他会话的确认/取消/失败重试、超过 5 条会话时翻页、会话错误刷新入口。jsdom 不执行 CSS 动画，用例显式模拟退场事件，并按包含残留 loading 图标的实际可访问名称定位确认按钮，不增加超时或跳过断言。
 - 共享包 `packages/shared` 在 dev/lint/test 前会自动 `tsc` 构建出 `dist`（根脚本与各包 `predev`/`pretest` 已处理）；改完共享类型记得跑 `pnpm --filter @admin-lab/shared build`。
-- 浏览器 E2E `e2e/admin-lab.spec.ts`（9 条）：`@playwright/test`，真 Chromium 走完整链路（浏览器 → Next → API → SQLite）。
+- 浏览器 E2E `e2e/admin-lab.spec.ts`（10 条）：`@playwright/test`，真 Chromium 走完整链路（浏览器 → Next → API → SQLite）。
   - `pnpm e2e` 流程：构建 shared/api/web（前端带 `NEXT_PUBLIC_API_URL=http://localhost:3101`）→ `e2e/prepare-db.mjs` 重建并 seed 独立测试库 `apps/api/dev.e2e.db` → Playwright 按 `playwright.config.ts` 的 `webServer` 自动拉起 API(3101, `node apps/api/dist/main.js`) 和 Web(3100, `next start`) → 跑用例 → 自动关闭。
   - 用 3100/3101 是为了不和本地正在跑的 `pnpm dev`（3000/3001 + `dev.db`）冲突；`dev.e2e.db` 已 gitignore。
-  - 用例：未登录重定向（仪表盘/用户/审计）、密码错误提示、admin CRUD、操作审计（记录新增、界面编辑后缓存自动失效出现修改记录、页面不展示密码、按动作与操作者组合筛选）、editor 只读且无审计入口/直接访问显示无权、个人中心改资料与改密（含改名后用户列表同步）、双浏览器退出其他会话、access Cookie 缺失时刷新并轮换、退出清两个 Cookie 后不可再访问。
+  - 用例：未登录重定向（仪表盘/用户/审计/库存）、密码错误提示、admin CRUD、操作审计（记录新增、界面编辑后缓存自动失效出现修改记录、页面不展示密码、按动作与操作者组合筛选）、库存管理闭环（商品/仓库建档、入库/出库完成、超卖拦截与草稿取消、库存与流水联动；每次运行使用唯一 SKU/编码，可重复执行）、editor 只读且无审计入口（直接访问显示无权）/库存只读、个人中心改资料与改密（含改名后用户列表同步）、双浏览器退出其他会话、access Cookie 缺失时刷新并轮换、退出清两个 Cookie 后不可再访问。
   - 首次使用需 `pnpm exec playwright install chromium` 下载浏览器；失败截图/trace 在 `test-results/`（已 gitignore）。
   - 注意：`pnpm e2e` 会以 3101 的 API 地址重新构建 `apps/web/.next`（`next dev` 用 `.next/dev` 不受影响；若之后要默认端口跑 `next start`，先重新 `pnpm build`）；e2e 中的 `nest build` 会清空 `apps/api/dist`，正在跑的 `dev:api` watcher 可能需要重启。
   - 环境标识：`NODE_ENV` 交给 Next 自己管理，不在 shell 全局 export；业务环境用 `APP_ENV`（后端判断 Cookie 是否 Secure）与 `NEXT_PUBLIC_APP_ENV`（仪表盘显示）。Playwright 的 API webServer 显式传 `APP_ENV=development`，保证 http 下 Cookie 不带 Secure。
-  - **headed 与 `pnpm e2e` 的区别**：两者跑的是同一套构建、同一测试库、同一批用例，唯一区别是浏览器是否显示——`pnpm e2e` 用 headless Chromium（无窗口、约 15s）；`pnpm e2e:headed` 弹出真实窗口（能看到自动操作，约 16~18s），适合本地演示/排错。注意不带 `e2e:prepare` 的 `pnpm exec playwright test --headed` 只是复用上次构建产物和测试库（数据不重置），推荐用 `pnpm e2e:headed`。
+  - **headed 与 `pnpm e2e` 的区别**：两者跑的是同一套构建、同一测试库、同一批用例，唯一区别是浏览器是否显示——`pnpm e2e` 用 headless Chromium（无窗口、约 25s）；`pnpm e2e:headed` 弹出真实窗口（能看到自动操作，约 25~30s），适合本地演示/排错。注意不带 `e2e:prepare` 的 `pnpm exec playwright test --headed` 只是复用上次构建产物和测试库（数据不重置），推荐用 `pnpm e2e:headed`。
   - 失败时会自动留截图/`trace.zip` 到 `test-results/`；回放：`pnpm exec playwright show-trace test-results/<目录>/trace.zip`。想看每次用例的 trace 可临时把 `playwright.config.ts` 的 `trace` 改为 `'on'`。
   - 稳定度自检：`pnpm exec playwright test --repeat-each=3`（需先跑过一次 `pnpm e2e` 准备好产物与库）。
   - 常见问题：① `next build` 报 `non-standard NODE_ENV` → shell / IDE 进程里残留了 `NODE_ENV=development`。`~/.zshenv`（所有 zsh 都读，包括 IDE 任务运行器的 `zsh -l -c`）与 `~/.zshrc` 已加 `unset NODE_ENV` 兜底；已经开着的旧终端仍需手动 `unset NODE_ENV` 或新开，彻底干净可重启 IDE（IDE 进程自身的环境由启动时决定）；② 退出登录用例偶发 `net::ERR_ABORTED` → 客户端 `router.replace` 还没收尾就立刻 `page.goto` 的竞态，用例已等登录页渲染后再跳；③ 跑完 `pnpm e2e` 后开发用的 API 挂了 → e2e 的 `nest build` 清空了 `dist`，重启 `pnpm dev`（或 `dev:api`）即可。
@@ -248,6 +287,7 @@ pnpm verify --all             # 不依赖改动范围，执行全部检查
 - 接口契约自动化：OpenAPI 文档、前端类型生成和契约漂移检查。
 - 个人中心：修改本人姓名与密码、查看有效登录会话、退出其他会话。
 - 操作审计：记录操作者、操作对象、时间与变更字段，管理员分页查询与筛选；业务写入与审计同事务，不记录密码、令牌或密码哈希。
+- 库存管理最小闭环：商品/仓库主数据、入库/出库单据、库存余额与流水；出库条件扣减防超卖、整单事务一致性、写操作审计与读写权限分离。
 
 学习路线（与仪表盘同步，标注已完成与待实现项）：
 

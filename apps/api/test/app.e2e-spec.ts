@@ -17,6 +17,10 @@ import {
   USER_ROLES, type UserRole,
 } from '@admin-lab/shared';
 import { AuditController } from '../src/audit/audit.controller';
+import { ProductsController } from '../src/inventory/products.controller';
+import { StockController } from '../src/inventory/stock.controller';
+import { StockOrdersController } from '../src/inventory/stock-orders.controller';
+import { WarehousesController } from '../src/inventory/warehouses.controller';
 import type { JwtPayload } from '../src/auth/jwt-payload';
 import { AppModule } from '../src/app.module';
 import { ApiExceptionFilter } from '../src/common/api-exception.filter';
@@ -52,6 +56,13 @@ describe('Admin Lab API (e2e)', () => {
   beforeEach(async () => {
     // 会话真实撤销后不能跨用例复用 Cookie；每例清理会话并重新登录。
     await prisma.authSession.deleteMany();
+    // 库存模块按外键依赖顺序清空，保证每例数据隔离
+    await prisma.stockLedger.deleteMany();
+    await prisma.stockOrderLine.deleteMany();
+    await prisma.stockOrder.deleteMany();
+    await prisma.stock.deleteMany();
+    await prisma.product.deleteMany();
+    await prisma.warehouse.deleteMany();
     // 审计只追加，测试库每例清空以便精确断言数量与顺序
     await prisma.auditLog.deleteMany();
     // 清理每个用例创建的测试用户，保证种子数据只有 admin/editor/viewer
@@ -1626,6 +1637,604 @@ describe('Admin Lab API (e2e)', () => {
       expect(schemas.AuditLogDto.properties).not.toHaveProperty('password');
       expect(schemas.AuditLogDto.properties).not.toHaveProperty('passwordHash');
       expect(schemas.Permission.enum).toContain('audit:read');
+    });
+  });
+
+  describe('库存管理', () => {
+    function createProduct(cookie: string = adminCookie, overrides: Record<string, unknown> = {}) {
+      return request(app.getHttpServer()).post('/inventory/products').set('Cookie', cookie).send({
+        sku: 'SKU-TEST-1', name: '测试商品', unit: '件', ...overrides,
+      });
+    }
+
+    function createWarehouse(cookie: string = adminCookie, overrides: Record<string, unknown> = {}) {
+      return request(app.getHttpServer()).post('/inventory/warehouses').set('Cookie', cookie).send({
+        code: 'WH-TEST-1', name: '测试仓', ...overrides,
+      });
+    }
+
+    async function seedMaster() {
+      const product = await createProduct().expect(201);
+      const warehouse = await createWarehouse().expect(201);
+      return {
+        product: product.body as { id: number; sku: string; name: string },
+        warehouse: warehouse.body as { id: number; code: string; name: string },
+      };
+    }
+
+    function createOrder(body: object, cookie: string = adminCookie) {
+      return request(app.getHttpServer()).post('/inventory/orders').set('Cookie', cookie).send(body);
+    }
+
+    function completeOrder(id: number, cookie: string = adminCookie) {
+      return request(app.getHttpServer()).post(`/inventory/orders/${id}/complete`).set('Cookie', cookie);
+    }
+
+    function cancelOrder(id: number, cookie: string = adminCookie) {
+      return request(app.getHttpServer()).post(`/inventory/orders/${id}/cancel`).set('Cookie', cookie);
+    }
+
+    function getAs(cookie: string, path: string) {
+      return request(app.getHttpServer()).get(path).set('Cookie', cookie);
+    }
+
+    function writeAs(cookie: string, method: 'post' | 'patch' | 'delete', path: string, body?: object) {
+      const server = request(app.getHttpServer());
+      const req = method === 'post' ? server.post(path) : method === 'patch' ? server.patch(path) : server.delete(path);
+      return body === undefined ? req.set('Cookie', cookie) : req.set('Cookie', cookie).send(body);
+    }
+
+    async function stockQuantity(productId: number, warehouseId: number): Promise<number> {
+      const row = await prisma.stock.findUniqueOrThrow({
+        where: { productId_warehouseId: { productId, warehouseId } },
+      });
+      return row.quantity;
+    }
+
+    it('未登录 401；editor/viewer 可读但写接口 403；读/写权限点声明正确', async () => {
+      const { product, warehouse } = await seedMaster();
+      const anonymous = await request(app.getHttpServer()).get('/inventory/products').expect(401);
+      expect(anonymous.body.code).toBe('AUTH_REQUIRED');
+
+      const reflector = new Reflector();
+      expect(reflector.get(PERMISSIONS_KEY, ProductsController.prototype.findAll)).toEqual(['inventory:read']);
+      expect(reflector.get(PERMISSIONS_KEY, ProductsController.prototype.create)).toEqual(['inventory:manage']);
+      expect(reflector.get(PERMISSIONS_KEY, WarehousesController.prototype.update)).toEqual(['inventory:manage']);
+      expect(reflector.get(PERMISSIONS_KEY, StockController.prototype.stock)).toEqual(['inventory:read']);
+      expect(reflector.get(PERMISSIONS_KEY, StockController.prototype.ledger)).toEqual(['inventory:read']);
+      expect(reflector.get(PERMISSIONS_KEY, StockOrdersController.prototype.findAll)).toEqual(['inventory:read']);
+      expect(reflector.get(PERMISSIONS_KEY, StockOrdersController.prototype.complete)).toEqual(['inventory:manage']);
+      expect(reflector.get(PERMISSIONS_KEY, StockOrdersController.prototype.cancel)).toEqual(['inventory:manage']);
+
+      for (const username of ['editor', 'viewer'] as const) {
+        const cookie = cookies(await login(username, 'demo123').expect(200))[AUTH_COOKIE_NAME];
+        for (const path of [
+          '/inventory/products', '/inventory/warehouses', '/inventory/stock', '/inventory/ledger', '/inventory/orders',
+        ]) {
+          await getAs(cookie, path).expect(200);
+        }
+        const writes: ['post' | 'patch' | 'delete', string, object | undefined][] = [
+          ['post', '/inventory/products', { sku: 'SKU-DENY', name: '无权限', unit: '件' }],
+          ['patch', `/inventory/products/${product.id}`, { name: '无权限' }],
+          ['delete', `/inventory/products/${product.id}`, undefined],
+          ['post', '/inventory/warehouses', { code: 'WH-DENY', name: '无权限' }],
+          ['patch', `/inventory/warehouses/${warehouse.id}`, { name: '无权限' }],
+          ['delete', `/inventory/warehouses/${warehouse.id}`, undefined],
+          ['post', '/inventory/orders', {
+            type: 'inbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 1 }],
+          }],
+          ['post', '/inventory/orders/999/complete', undefined],
+          ['post', '/inventory/orders/999/cancel', undefined],
+        ];
+        for (const [method, path, body] of writes) {
+          const res = await writeAs(cookie, method, path, body);
+          expect(res.status).toBe(403);
+          expect(res.body).toEqual({ code: 'FORBIDDEN', message: '没有权限执行该操作', statusCode: 403 });
+        }
+      }
+    });
+
+    it('Swagger 描述库存接口、枚举与响应 schema', async () => {
+      const res = await request(app.getHttpServer()).get('/docs-json').expect(200);
+      const doc = res.body;
+      for (const [path, method, operationId, status, schema] of [
+        ['/inventory/products', 'get', 'inventoryProductsList', '200', 'PaginatedProductsDto'],
+        ['/inventory/products', 'post', 'inventoryProductsCreate', '201', 'ProductDto'],
+        ['/inventory/products/{id}', 'patch', 'inventoryProductsUpdate', '200', 'ProductDto'],
+        ['/inventory/warehouses', 'get', 'inventoryWarehousesList', '200', 'PaginatedWarehousesDto'],
+        ['/inventory/stock', 'get', 'inventoryStockList', '200', 'PaginatedStockDto'],
+        ['/inventory/orders', 'get', 'inventoryOrdersList', '200', 'PaginatedStockOrdersDto'],
+        ['/inventory/orders/{id}', 'get', 'inventoryOrdersDetail', '200', 'StockOrderDto'],
+        ['/inventory/orders', 'post', 'inventoryOrdersCreate', '201', 'StockOrderDto'],
+        ['/inventory/orders/{id}/complete', 'post', 'inventoryOrdersComplete', '200', 'StockOrderDto'],
+        ['/inventory/orders/{id}/cancel', 'post', 'inventoryOrdersCancel', '200', 'StockOrderDto'],
+        ['/inventory/ledger', 'get', 'inventoryLedgerList', '200', 'PaginatedStockLedgerDto'],
+      ] as const) {
+        const operation = doc.paths[path][method];
+        expect(operation.operationId).toBe(operationId);
+        expect(operation.tags).toEqual(['inventory']);
+        expect(operation.responses['401']).toBeDefined();
+        expect(operation.responses[status].content['application/json'].schema.$ref)
+          .toBe(`#/components/schemas/${schema}`);
+        expect(operation.security).toEqual(expect.arrayContaining([{ accessToken: [] }, { bearerAuth: [] }]));
+      }
+      expect(doc.paths['/inventory/products/{id}'].delete.responses['204'].content).toBeUndefined();
+      expect(doc.paths['/inventory/warehouses/{id}'].delete.responses['204'].content).toBeUndefined();
+      const schemas = doc.components.schemas;
+      expect(schemas.Permission.enum).toEqual(expect.arrayContaining(['inventory:read', 'inventory:manage']));
+      expect(schemas.OrderType.enum).toEqual(['inbound', 'outbound']);
+      expect(schemas.OrderStatus.enum).toEqual(['DRAFT', 'COMPLETED', 'CANCELLED']);
+      expect(schemas.StockOrderDto.properties.type.allOf).toEqual([{ $ref: '#/components/schemas/OrderType' }]);
+      expect(schemas.StockOrderDto.properties.status.allOf).toEqual([{ $ref: '#/components/schemas/OrderStatus' }]);
+      expect(schemas.CreateStockOrderDto.required).toEqual(expect.arrayContaining(['type', 'warehouseId', 'lines']));
+      expect(schemas.StockLedgerDto.properties.quantity.description).toContain('入库为正');
+    });
+
+    it('商品可新增、搜索、更新与删除，重名 SKU 409，被单据/库存引用后禁止删除', async () => {
+      const created = await createProduct().expect(201);
+      expect(created.body).toMatchObject({ sku: 'SKU-TEST-1', name: '测试商品', unit: '件', active: true });
+      expect(Object.keys(created.body).sort()).toEqual(['active', 'createdAt', 'id', 'name', 'sku', 'unit']);
+
+      const duplicate = await createProduct().expect(409);
+      expect(duplicate.body).toEqual({ code: 'SKU_TAKEN', message: 'SKU 已存在', statusCode: 409 });
+
+      const searched = await getAs(adminCookie, `/inventory/products?search=${encodeURIComponent('测试')}`).expect(200);
+      expect(searched.body).toMatchObject({ total: 1, page: 1, pageSize: 10 });
+      expect(searched.body.items[0].sku).toBe('SKU-TEST-1');
+
+      const invalid = await createProduct(adminCookie, { sku: 'x', name: '', unit: '' }).expect(400);
+      expect(invalid.body.code).toBe('VALIDATION_FAILED');
+      expect(invalid.body.message).toContain('SKU 至少 2 个字符');
+      expect(invalid.body.message).toContain('名称不能为空');
+
+      const trimmed = await createProduct(adminCookie, {
+        sku: ' SKU-TRIM ', name: ' 去空格商品 ', unit: ' 件 ',
+      }).expect(201);
+      expect(trimmed.body).toMatchObject({ sku: 'SKU-TRIM', name: '去空格商品', unit: '件' });
+      const blank = await createProduct(adminCookie, { sku: 'SKU-BLANK', name: '   ', unit: '件' }).expect(400);
+      expect(blank.body.code).toBe('VALIDATION_FAILED');
+      const [raceA, raceB] = await Promise.all([
+        createProduct(adminCookie, { sku: 'SKU-RACE', name: '并发商品1', unit: '件' }),
+        createProduct(adminCookie, { sku: 'SKU-RACE', name: '并发商品2', unit: '件' }),
+      ]);
+      expect([raceA.status, raceB.status].sort()).toEqual([201, 409]);
+      expect([raceA, raceB].find((res) => res.status === 409)!.body.code).toBe('SKU_TAKEN');
+
+      // 无实际变化的更新不写审计
+      await writeAs(adminCookie, 'patch', `/inventory/products/${created.body.id}`, { name: '测试商品' }).expect(200);
+      expect(await prisma.auditLog.count({ where: { action: 'product.update' } })).toBe(0);
+
+      const updated = await writeAs(adminCookie, 'patch', `/inventory/products/${created.body.id}`, {
+        name: '改名商品', unit: '箱', active: false,
+      }).expect(200);
+      expect(updated.body).toMatchObject({ sku: 'SKU-TEST-1', name: '改名商品', unit: '箱', active: false });
+      const updateLog = await prisma.auditLog.findFirstOrThrow({ where: { action: 'product.update' } });
+      expect(updateLog).toMatchObject({
+        actorUsername: 'admin', targetType: 'product', targetId: String(created.body.id), targetLabel: 'SKU-TEST-1',
+      });
+      expect(JSON.parse(updateLog.changes)).toEqual([
+        { field: 'name', before: '测试商品', after: '改名商品' },
+        { field: 'unit', before: '件', after: '箱' },
+        { field: 'active', before: 'true', after: 'false' },
+      ]);
+
+      const unused = await createProduct(adminCookie, { sku: 'SKU-UNUSED', name: '未使用商品', unit: '件' }).expect(201);
+      await writeAs(adminCookie, 'delete', `/inventory/products/${unused.body.id}`).expect(204);
+      const missing = await writeAs(adminCookie, 'delete', `/inventory/products/${unused.body.id}`).expect(404);
+      expect(missing.body.code).toBe('PRODUCT_NOT_FOUND');
+      expect(await prisma.auditLog.count({
+        where: { action: 'product.delete', targetId: String(unused.body.id) },
+      })).toBe(1);
+
+      await writeAs(adminCookie, 'patch', `/inventory/products/${created.body.id}`, { active: true }).expect(200);
+      const warehouse = await createWarehouse().expect(201);
+      const order = await createOrder({
+        type: 'inbound', warehouseId: warehouse.body.id, lines: [{ productId: created.body.id, quantity: 2 }],
+      }).expect(201);
+      const inUse = await writeAs(adminCookie, 'delete', `/inventory/products/${created.body.id}`).expect(409);
+      expect(inUse.body).toEqual({
+        code: 'PRODUCT_IN_USE', message: '商品已被库存或单据引用，无法删除', statusCode: 409,
+      });
+      await completeOrder(order.body.id).expect(200);
+      const inUseAfterComplete = await writeAs(adminCookie, 'delete', `/inventory/products/${created.body.id}`).expect(409);
+      expect(inUseAfterComplete.body.code).toBe('PRODUCT_IN_USE');
+    });
+
+    it('仓库可新增、搜索、更新与删除，重复编码 409，被单据引用后禁止删除', async () => {
+      const created = await createWarehouse().expect(201);
+      expect(created.body).toMatchObject({ code: 'WH-TEST-1', name: '测试仓', active: true });
+      expect(Object.keys(created.body).sort()).toEqual(['active', 'code', 'createdAt', 'id', 'name']);
+
+      const duplicate = await createWarehouse().expect(409);
+      expect(duplicate.body).toEqual({ code: 'WAREHOUSE_CODE_TAKEN', message: '仓库编码已存在', statusCode: 409 });
+      const searched = await getAs(adminCookie, `/inventory/warehouses?search=${encodeURIComponent('测试')}`).expect(200);
+      expect(searched.body.total).toBe(1);
+      const trimmedWarehouse = await createWarehouse(adminCookie, {
+        code: ' WH-TRIM ', name: ' 去空格仓 ',
+      }).expect(201);
+      expect(trimmedWarehouse.body).toMatchObject({ code: 'WH-TRIM', name: '去空格仓' });
+      const [raceA, raceB] = await Promise.all([
+        createWarehouse(adminCookie, { code: 'WH-RACE', name: '并发仓1' }),
+        createWarehouse(adminCookie, { code: 'WH-RACE', name: '并发仓2' }),
+      ]);
+      expect([raceA.status, raceB.status].sort()).toEqual([201, 409]);
+      expect([raceA, raceB].find((res) => res.status === 409)!.body.code).toBe('WAREHOUSE_CODE_TAKEN');
+
+      const updated = await writeAs(adminCookie, 'patch', `/inventory/warehouses/${created.body.id}`, {
+        name: '改名仓', active: false,
+      }).expect(200);
+      expect(updated.body).toMatchObject({ code: 'WH-TEST-1', name: '改名仓', active: false });
+      const updateLog = await prisma.auditLog.findFirstOrThrow({ where: { action: 'warehouse.update' } });
+      expect(JSON.parse(updateLog.changes)).toEqual([
+        { field: 'name', before: '测试仓', after: '改名仓' },
+        { field: 'active', before: 'true', after: 'false' },
+      ]);
+
+      const unused = await createWarehouse(adminCookie, { code: 'WH-UNUSED', name: '未使用仓' }).expect(201);
+      await writeAs(adminCookie, 'delete', `/inventory/warehouses/${unused.body.id}`).expect(204);
+      expect((await writeAs(adminCookie, 'delete', `/inventory/warehouses/${unused.body.id}`).expect(404)).body.code)
+        .toBe('WAREHOUSE_NOT_FOUND');
+
+      await writeAs(adminCookie, 'patch', `/inventory/warehouses/${created.body.id}`, { active: true }).expect(200);
+      const product = await createProduct().expect(201);
+      const order = await createOrder({
+        type: 'inbound', warehouseId: created.body.id, lines: [{ productId: product.body.id, quantity: 1 }],
+      }).expect(201);
+      const inUse = await writeAs(adminCookie, 'delete', `/inventory/warehouses/${created.body.id}`).expect(409);
+      expect(inUse.body).toEqual({
+        code: 'WAREHOUSE_IN_USE', message: '仓库已被库存或单据引用，无法删除', statusCode: 409,
+      });
+      await completeOrder(order.body.id).expect(200);
+    });
+
+    it('创建草稿校验商品/仓库与明细，草稿不影响库存并写审计', async () => {
+      const { product, warehouse } = await seedMaster();
+      const empty = await createOrder({ type: 'inbound', warehouseId: warehouse.id, lines: [] }).expect(400);
+      expect(empty.body.code).toBe('VALIDATION_FAILED');
+      const badQty = await createOrder({
+        type: 'outbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 0 }],
+      }).expect(400);
+      expect(badQty.body.code).toBe('VALIDATION_FAILED');
+      const tooLarge = await createOrder({
+        type: 'outbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 1_000_001 }],
+      }).expect(400);
+      expect(tooLarge.body.code).toBe('VALIDATION_FAILED');
+      expect(tooLarge.body.message).toContain('数量最大为 1000000');
+      const duplicate = await createOrder({
+        type: 'inbound', warehouseId: warehouse.id,
+        lines: [{ productId: product.id, quantity: 1 }, { productId: product.id, quantity: 2 }],
+      }).expect(400);
+      expect(duplicate.body).toEqual({
+        code: 'VALIDATION_FAILED', message: '同一单据不能重复选择相同商品', statusCode: 400,
+      });
+      expect((await createOrder({
+        type: 'inbound', warehouseId: 99999, lines: [{ productId: product.id, quantity: 1 }],
+      }).expect(404)).body.code).toBe('WAREHOUSE_NOT_FOUND');
+      expect((await createOrder({
+        type: 'inbound', warehouseId: warehouse.id, lines: [{ productId: 99999, quantity: 1 }],
+      }).expect(404)).body.code).toBe('PRODUCT_NOT_FOUND');
+
+      await writeAs(adminCookie, 'patch', `/inventory/products/${product.id}`, { active: false }).expect(200);
+      const inactiveProduct = await createOrder({
+        type: 'inbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 1 }],
+      }).expect(400);
+      expect(inactiveProduct.body.code).toBe('MASTER_DATA_INACTIVE');
+      expect(inactiveProduct.body.message).toContain('已停用');
+      await writeAs(adminCookie, 'patch', `/inventory/products/${product.id}`, { active: true }).expect(200);
+      await writeAs(adminCookie, 'patch', `/inventory/warehouses/${warehouse.id}`, { active: false }).expect(200);
+      const inactiveWarehouse = await createOrder({
+        type: 'inbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 1 }],
+      }).expect(400);
+      expect(inactiveWarehouse.body.code).toBe('MASTER_DATA_INACTIVE');
+      await writeAs(adminCookie, 'patch', `/inventory/warehouses/${warehouse.id}`, { active: true }).expect(200);
+
+      const order = await createOrder({
+        type: 'inbound', warehouseId: warehouse.id, remark: ' 首批入库 ',
+        lines: [{ productId: product.id, quantity: 10 }],
+      }).expect(201);
+      expect(order.body.orderNo).toMatch(/^IN-\d{6}$/);
+      expect(order.body).toMatchObject({
+        type: 'inbound', status: 'DRAFT', warehouseId: warehouse.id,
+        warehouseCode: 'WH-TEST-1', warehouseName: '测试仓', remark: '首批入库',
+        createdByUsername: 'admin', completedAt: null, completedByUsername: null,
+        cancelledAt: null, cancelledByUsername: null,
+      });
+      expect(order.body.lines).toEqual([{
+        id: expect.any(Number), productId: product.id, productSku: 'SKU-TEST-1',
+        productName: '测试商品', productUnit: '件', quantity: 10,
+      }]);
+      expect(await prisma.stock.count()).toBe(0);
+      expect(await prisma.stockLedger.count()).toBe(0);
+      const createLog = await prisma.auditLog.findFirstOrThrow({ where: { action: 'stock_order.create' } });
+      expect(createLog).toMatchObject({
+        actorUsername: 'admin', targetType: 'stock_order', targetId: String(order.body.id), targetLabel: order.body.orderNo,
+      });
+      expect(JSON.parse(createLog.changes)).toEqual([
+        { field: 'orderNo', after: order.body.orderNo },
+        { field: 'type', after: 'inbound' },
+        { field: 'warehouse', after: 'WH-TEST-1 测试仓' },
+        { field: 'lines', after: 'SKU-TEST-1 × 10' },
+        { field: 'remark', after: '首批入库' },
+      ]);
+    });
+
+    it('入库完成在同一事务更新库存、写流水与审计，非草稿不可重复操作', async () => {
+      const { product, warehouse } = await seedMaster();
+      const order = await createOrder({
+        type: 'inbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 10 }],
+      }).expect(201);
+      const completed = await completeOrder(order.body.id).expect(200);
+      expect(completed.body).toMatchObject({ status: 'COMPLETED', completedByUsername: 'admin' });
+      expect(new Date(completed.body.completedAt).toISOString()).toBe(completed.body.completedAt);
+      expect(await stockQuantity(product.id, warehouse.id)).toBe(10);
+
+      const stockList = await getAs(adminCookie, `/inventory/stock?warehouseId=${warehouse.id}`).expect(200);
+      expect(stockList.body).toMatchObject({ page: 1, pageSize: 10, total: 1 });
+      expect(stockList.body.items[0]).toMatchObject({
+        productId: product.id, productSku: 'SKU-TEST-1', productName: '测试商品', productUnit: '件',
+        warehouseId: warehouse.id, warehouseCode: 'WH-TEST-1', warehouseName: '测试仓', quantity: 10,
+      });
+      const ledgerList = await getAs(adminCookie, `/inventory/ledger?type=inbound&productId=${product.id}`).expect(200);
+      expect(ledgerList.body.total).toBe(1);
+      expect(ledgerList.body.items[0]).toMatchObject({
+        orderId: order.body.id, orderNo: order.body.orderNo, type: 'inbound',
+        productSku: 'SKU-TEST-1', warehouseCode: 'WH-TEST-1', quantity: 10, balanceAfter: 10, operatorUsername: 'admin',
+      });
+      const completeLog = await prisma.auditLog.findFirstOrThrow({ where: { action: 'stock_order.complete' } });
+      expect(completeLog).toMatchObject({
+        actorUsername: 'admin', targetType: 'stock_order', targetId: String(order.body.id), targetLabel: order.body.orderNo,
+      });
+      expect(JSON.parse(completeLog.changes)).toEqual([
+        { field: 'status', before: 'DRAFT', after: 'COMPLETED' },
+        { field: 'lines', after: 'SKU-TEST-1 × 10' },
+      ]);
+      const auditList = await getAs(adminCookie, '/audit-logs?action=stock_order.complete').expect(200);
+      expect(auditList.body.total).toBe(1);
+      expect(auditList.body.items[0]).toMatchObject({
+        action: 'stock_order.complete', targetType: 'stock_order', targetLabel: order.body.orderNo,
+      });
+
+      const repeat = await completeOrder(order.body.id).expect(409);
+      expect(repeat.body).toEqual({ code: 'ORDER_STATUS_INVALID', message: '仅草稿单据可以完成', statusCode: 409 });
+      const cancelCompleted = await cancelOrder(order.body.id).expect(409);
+      expect(cancelCompleted.body.code).toBe('ORDER_STATUS_INVALID');
+      expect(await prisma.stockLedger.count()).toBe(1);
+      expect(await stockQuantity(product.id, warehouse.id)).toBe(10);
+    });
+
+    it('出库扣减库存，任一明细不足则整单回滚；草稿可取消且取消不改变库存', async () => {
+      const p1 = await createProduct(adminCookie, { sku: 'SKU-A', name: '商品A', unit: '件' }).expect(201);
+      const p2 = await createProduct(adminCookie, { sku: 'SKU-B', name: '商品B', unit: '件' }).expect(201);
+      const wh = await createWarehouse().expect(201);
+      const inbound = await createOrder({
+        type: 'inbound', warehouseId: wh.body.id,
+        lines: [{ productId: p1.body.id, quantity: 10 }, { productId: p2.body.id, quantity: 5 }],
+      }).expect(201);
+      await completeOrder(inbound.body.id).expect(200);
+      expect(await stockQuantity(p1.body.id, wh.body.id)).toBe(10);
+      expect(await stockQuantity(p2.body.id, wh.body.id)).toBe(5);
+      const ledgerBefore = await prisma.stockLedger.count();
+
+      const failedDraft = await createOrder({
+        type: 'outbound', warehouseId: wh.body.id,
+        lines: [{ productId: p1.body.id, quantity: 4 }, { productId: p2.body.id, quantity: 6 }],
+      }).expect(201);
+      const failed = await completeOrder(failedDraft.body.id).expect(409);
+      expect(failed.body).toEqual({
+        code: 'INSUFFICIENT_STOCK', message: '库存不足：SKU-B 当前 5，需要 6', statusCode: 409,
+      });
+      // 第一条明细已扣减的部分也必须回滚，单据仍为草稿且未写完成审计
+      expect(await stockQuantity(p1.body.id, wh.body.id)).toBe(10);
+      expect(await stockQuantity(p2.body.id, wh.body.id)).toBe(5);
+      expect(await prisma.stockLedger.count()).toBe(ledgerBefore);
+      expect((await getAs(adminCookie, `/inventory/orders/${failedDraft.body.id}`).expect(200)).body.status)
+        .toBe('DRAFT');
+      expect(await prisma.auditLog.count({
+        where: { action: 'stock_order.complete', targetId: String(failedDraft.body.id) },
+      })).toBe(0);
+
+      const outbound = await createOrder({
+        type: 'outbound', warehouseId: wh.body.id,
+        lines: [{ productId: p1.body.id, quantity: 4 }, { productId: p2.body.id, quantity: 3 }],
+      }).expect(201);
+      expect(outbound.body.orderNo).toMatch(/^OUT-\d{6}$/);
+      await completeOrder(outbound.body.id).expect(200);
+      expect(await stockQuantity(p1.body.id, wh.body.id)).toBe(6);
+      expect(await stockQuantity(p2.body.id, wh.body.id)).toBe(2);
+      const outLedger = await prisma.stockLedger.findMany({
+        where: { orderId: outbound.body.id }, orderBy: { id: 'asc' },
+      });
+      expect(outLedger.map((row) => ({
+        productId: row.productId, quantity: row.quantity, balanceAfter: row.balanceAfter,
+      }))).toEqual([
+        { productId: p1.body.id, quantity: -4, balanceAfter: 6 },
+        { productId: p2.body.id, quantity: -3, balanceAfter: 2 },
+      ]);
+
+      const cancelled = await cancelOrder(failedDraft.body.id).expect(200);
+      expect(cancelled.body).toMatchObject({ status: 'CANCELLED', cancelledByUsername: 'admin' });
+      const cancelAgain = await cancelOrder(failedDraft.body.id).expect(409);
+      expect(cancelAgain.body).toEqual({ code: 'ORDER_STATUS_INVALID', message: '仅草稿单据可以取消', statusCode: 409 });
+      expect((await completeOrder(failedDraft.body.id).expect(409)).body.code).toBe('ORDER_STATUS_INVALID');
+      expect(await stockQuantity(p1.body.id, wh.body.id)).toBe(6);
+      expect(await stockQuantity(p2.body.id, wh.body.id)).toBe(2);
+      expect(await prisma.stockLedger.count()).toBe(ledgerBefore + 2);
+    });
+
+    it('并发完成同一草稿单只有一个成功；并发出库不会把库存扣成负数', async () => {
+      const { product, warehouse } = await seedMaster();
+      const inbound = await createOrder({
+        type: 'inbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 10 }],
+      }).expect(201);
+      await completeOrder(inbound.body.id).expect(200);
+
+      const sameDraft = await createOrder({
+        type: 'outbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 1 }],
+      }).expect(201);
+      const sameResults = await Promise.all([completeOrder(sameDraft.body.id), completeOrder(sameDraft.body.id)]);
+      expect(sameResults.map((res) => res.status).sort()).toEqual([200, 409]);
+      expect(sameResults.find((res) => res.status === 409)!.body.code).toBe('ORDER_STATUS_INVALID');
+      expect(await stockQuantity(product.id, warehouse.id)).toBe(9);
+      expect(await prisma.stockLedger.count({ where: { orderId: sameDraft.body.id } })).toBe(1);
+
+      const outA = await createOrder({
+        type: 'outbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 6 }],
+      }).expect(201);
+      const outB = await createOrder({
+        type: 'outbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 6 }],
+      }).expect(201);
+      const results = await Promise.all([completeOrder(outA.body.id), completeOrder(outB.body.id)]);
+      expect(results.map((res) => res.status).sort()).toEqual([200, 409]);
+      expect(results.find((res) => res.status === 409)!.body.code).toBe('INSUFFICIENT_STOCK');
+      expect(await stockQuantity(product.id, warehouse.id)).toBe(3);
+      expect(await prisma.stockLedger.count({
+        where: { orderId: { in: [outA.body.id, outB.body.id] } },
+      })).toBe(1);
+    });
+
+    it('完成与取消并发只有一个成功且状态与库存一致', async () => {
+      const { product, warehouse } = await seedMaster();
+      const inbound = await createOrder({
+        type: 'inbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 5 }],
+      }).expect(201);
+      await completeOrder(inbound.body.id).expect(200);
+      const draft = await createOrder({
+        type: 'outbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 2 }],
+      }).expect(201);
+      const results = await Promise.all([completeOrder(draft.body.id), cancelOrder(draft.body.id)]);
+      expect(results.map((res) => res.status).sort()).toEqual([200, 409]);
+      expect(results.find((res) => res.status === 409)!.body.code).toBe('ORDER_STATUS_INVALID');
+      const finalOrder = await getAs(adminCookie, `/inventory/orders/${draft.body.id}`).expect(200);
+      if (finalOrder.body.status === 'COMPLETED') {
+        expect(await stockQuantity(product.id, warehouse.id)).toBe(3);
+        expect(await prisma.stockLedger.count({ where: { orderId: draft.body.id } })).toBe(1);
+      } else {
+        expect(finalOrder.body.status).toBe('CANCELLED');
+        expect(await stockQuantity(product.id, warehouse.id)).toBe(5);
+        expect(await prisma.stockLedger.count({ where: { orderId: draft.body.id } })).toBe(0);
+      }
+    });
+
+    it('入库累加超过库存上限时拒绝并整单回滚', async () => {
+      const { product, warehouse } = await seedMaster();
+      await prisma.stock.create({
+        data: { productId: product.id, warehouseId: warehouse.id, quantity: 2_147_483_640 },
+      });
+      const order = await createOrder({
+        type: 'inbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 10 }],
+      }).expect(201);
+      const res = await completeOrder(order.body.id).expect(400);
+      expect(res.body).toEqual({
+        code: 'STOCK_LIMIT_EXCEEDED', message: '库存数量超过上限：SKU-TEST-1', statusCode: 400,
+      });
+      expect(await stockQuantity(product.id, warehouse.id)).toBe(2_147_483_640);
+      expect(await prisma.stockLedger.count()).toBe(0);
+      expect((await getAs(adminCookie, `/inventory/orders/${order.body.id}`).expect(200)).body.status).toBe('DRAFT');
+    });
+
+    it('审计写入失败时完成单据整体回滚，库存、流水与状态不变且可重试', async () => {
+      const { product, warehouse } = await seedMaster();
+      const order = await createOrder({
+        type: 'inbound', warehouseId: warehouse.id, lines: [{ productId: product.id, quantity: 5 }],
+      }).expect(201);
+      await prisma.auditLog.deleteMany();
+      expect(app.get(ConfigService).get('DATABASE_URL')).toBe('file:./dev.test.db');
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER test_audit_failure BEFORE INSERT ON "AuditLog"
+        BEGIN SELECT RAISE(ABORT, 'test audit failure'); END`);
+      try {
+        await completeOrder(order.body.id).expect(500);
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER test_audit_failure');
+      }
+      expect(await prisma.stock.count()).toBe(0);
+      expect(await prisma.stockLedger.count()).toBe(0);
+      expect(await prisma.auditLog.count()).toBe(0);
+      expect((await getAs(adminCookie, `/inventory/orders/${order.body.id}`).expect(200)).body.status).toBe('DRAFT');
+
+      await completeOrder(order.body.id).expect(200);
+      expect(await stockQuantity(product.id, warehouse.id)).toBe(5);
+      expect(await prisma.stockLedger.count()).toBe(1);
+      expect(await prisma.auditLog.count({ where: { action: 'stock_order.complete' } })).toBe(1);
+    });
+
+    it('库存、单据与流水支持分页与按商品/仓库/类型/状态筛选，非法参数 400', async () => {
+      const p1 = await createProduct(adminCookie, { sku: 'SKU-F1', name: '筛选商品1', unit: '件' }).expect(201);
+      const p2 = await createProduct(adminCookie, { sku: 'SKU-F2', name: '筛选商品2', unit: '件' }).expect(201);
+      const wh1 = await createWarehouse(adminCookie, { code: 'WH-F1', name: '筛选仓1' }).expect(201);
+      const wh2 = await createWarehouse(adminCookie, { code: 'WH-F2', name: '筛选仓2' }).expect(201);
+      const in1 = await createOrder({
+        type: 'inbound', warehouseId: wh1.body.id,
+        lines: [{ productId: p1.body.id, quantity: 10 }, { productId: p2.body.id, quantity: 5 }],
+      }).expect(201);
+      await completeOrder(in1.body.id).expect(200);
+      const in2 = await createOrder({
+        type: 'inbound', warehouseId: wh2.body.id, lines: [{ productId: p1.body.id, quantity: 20 }],
+      }).expect(201);
+      await completeOrder(in2.body.id).expect(200);
+      const out1 = await createOrder({
+        type: 'outbound', warehouseId: wh1.body.id, lines: [{ productId: p1.body.id, quantity: 4 }],
+      }).expect(201);
+      await completeOrder(out1.body.id).expect(200);
+      const cancelled = await createOrder({
+        type: 'outbound', warehouseId: wh1.body.id, lines: [{ productId: p2.body.id, quantity: 1 }],
+      }).expect(201);
+      await cancelOrder(cancelled.body.id).expect(200);
+
+      const stockWh1 = await getAs(adminCookie, `/inventory/stock?warehouseId=${wh1.body.id}`).expect(200);
+      expect(stockWh1.body.total).toBe(2);
+      expect(stockWh1.body.items.map(
+        (item: { productId: number; quantity: number }) => [item.productId, item.quantity],
+      )).toEqual([[p1.body.id, 6], [p2.body.id, 5]]);
+      const stockP1 = await getAs(adminCookie, `/inventory/stock?productId=${p1.body.id}`).expect(200);
+      expect(stockP1.body.total).toBe(2);
+      const stockPage = await getAs(adminCookie, '/inventory/stock?page=1&pageSize=1').expect(200);
+      expect(stockPage.body).toMatchObject({ total: 3, page: 1, pageSize: 1 });
+      expect(stockPage.body.items).toHaveLength(1);
+
+      const ordersAll = await getAs(adminCookie, '/inventory/orders?pageSize=100').expect(200);
+      expect(ordersAll.body.total).toBe(4);
+      const ordersOutbound = await getAs(adminCookie, '/inventory/orders?type=outbound').expect(200);
+      expect(ordersOutbound.body.total).toBe(2);
+      expect(ordersOutbound.body.items.every((item: { type: string }) => item.type === 'outbound')).toBe(true);
+      const ordersDraft = await getAs(adminCookie, '/inventory/orders?status=DRAFT').expect(200);
+      expect(ordersDraft.body.total).toBe(0);
+      const ordersCancelled = await getAs(adminCookie, '/inventory/orders?status=CANCELLED').expect(200);
+      expect(ordersCancelled.body.total).toBe(1);
+      expect(ordersCancelled.body.items[0].id).toBe(cancelled.body.id);
+      const ordersWh2 = await getAs(adminCookie, `/inventory/orders?warehouseId=${wh2.body.id}`).expect(200);
+      expect(ordersWh2.body.total).toBe(1);
+      const ordersP1 = await getAs(adminCookie, `/inventory/orders?productId=${p1.body.id}`).expect(200);
+      expect(ordersP1.body.total).toBe(3);
+      const ordersP2 = await getAs(adminCookie, `/inventory/orders?productId=${p2.body.id}`).expect(200);
+      expect(ordersP2.body.total).toBe(2);
+      const ordersNotFoundProduct = await getAs(adminCookie, '/inventory/orders?productId=99999').expect(200);
+      expect(ordersNotFoundProduct.body.total).toBe(0);
+      const ordersPage = await getAs(adminCookie, '/inventory/orders?page=2&pageSize=2').expect(200);
+      expect(ordersPage.body).toMatchObject({ total: 4, page: 2, pageSize: 2 });
+      expect(ordersPage.body.items).toHaveLength(2);
+
+      const ledgerOutbound = await getAs(adminCookie, '/inventory/ledger?type=outbound').expect(200);
+      expect(ledgerOutbound.body.total).toBe(1);
+      expect(ledgerOutbound.body.items[0]).toMatchObject({
+        orderNo: out1.body.orderNo, quantity: -4, balanceAfter: 6,
+      });
+      const ledgerP1Wh1 = await getAs(
+        adminCookie, `/inventory/ledger?productId=${p1.body.id}&warehouseId=${wh1.body.id}`,
+      ).expect(200);
+      expect(ledgerP1Wh1.body.total).toBe(2);
+      const ledgerPage = await getAs(adminCookie, '/inventory/ledger?page=2&pageSize=2').expect(200);
+      expect(ledgerPage.body).toMatchObject({ total: 4, page: 2, pageSize: 2 });
+      expect(ledgerPage.body.items).toHaveLength(2);
+
+      const invalidStock = await getAs(adminCookie, '/inventory/stock?page=0&productId=abc').expect(400);
+      expect(invalidStock.body.code).toBe('VALIDATION_FAILED');
+      const invalidOrders = await getAs(adminCookie, '/inventory/orders?type=hack&status=OPEN&pageSize=101').expect(400);
+      expect(invalidOrders.body.code).toBe('VALIDATION_FAILED');
+      expect(invalidOrders.body.message).toContain('单据类型不合法');
+      expect(invalidOrders.body.message).toContain('单据状态不合法');
+      expect(invalidOrders.body.message).toContain('pageSize 最大为 100');
+      const invalidLedger = await getAs(adminCookie, '/inventory/ledger?type=move&warehouseId=0').expect(400);
+      expect(invalidLedger.body.code).toBe('VALIDATION_FAILED');
     });
   });
 

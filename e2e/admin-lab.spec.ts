@@ -16,6 +16,15 @@ async function login(page: Page, username: string, password: string) {
   await page.getByRole('button', { name: /登\s*录/ }).click();
 }
 
+async function selectOption(page: Page, select: Locator, optionText: string) {
+  await select.click();
+  await page
+    .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+    .filter({ hasText: optionText })
+    .first()
+    .click();
+}
+
 test.describe('Admin Lab E2E', () => {
   test('未登录访问后台页面会被重定向到登录页', async ({ page }) => {
     await page.goto('/dashboard');
@@ -25,6 +34,9 @@ test.describe('Admin Lab E2E', () => {
     await expect(page).toHaveURL(/\/login$/);
 
     await page.goto('/audit');
+    await expect(page).toHaveURL(/\/login$/);
+
+    await page.goto('/inventory');
     await expect(page).toHaveURL(/\/login$/);
   });
 
@@ -124,9 +136,14 @@ test.describe('Admin Lab E2E', () => {
       await expect(updateRow).toContainText('姓名：审计操作对象 → 审计改名后');
       await expect(page.getByRole('main')).not.toContainText('audit123');
 
-      // 按动作筛选为「修改用户」
-      await page.locator('.ant-select').filter({ hasText: '全部动作' }).click();
-      await page.locator('.ant-select-item-option-content', { hasText: /^修改用户$/ }).click();
+      // 按动作筛选为「修改用户」（动作枚举较多，通过搜索定位选项）
+      const actionInput = page.getByLabel('按动作筛选');
+      await actionInput.click();
+      await actionInput.fill('修改用户');
+      await page
+        .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+        .filter({ hasText: '修改用户' })
+        .click();
       await expect(page.getByRole('cell', { name: '新增用户' })).toHaveCount(0);
       await expect(page.getByRole('cell', { name: '修改用户' }).first()).toBeVisible();
 
@@ -145,11 +162,109 @@ test.describe('Admin Lab E2E', () => {
     }
   });
 
+  test('库存管理可完成商品仓库建档、入库、出库、超卖拦截与库存流水闭环', async ({ page }) => {
+    const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+    const sku = `E2E-SKU-${suffix}`;
+    const warehouseCode = `E2E-WH-${suffix}`;
+    await login(page, 'admin', 'admin123');
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.getByRole('link', { name: /库存管理/ }).click();
+    await expect(page).toHaveURL(/\/inventory$/);
+    await expect(page.getByRole('heading', { name: '库存管理' })).toBeVisible();
+
+    // 新增商品与仓库
+    await page.getByRole('button', { name: /新增商品/ }).click();
+    const productModal = page.getByRole('dialog');
+    await productModal.getByLabel('SKU').fill(sku);
+    await productModal.getByLabel('名称').fill('E2E 测试商品');
+    await productModal.getByLabel('单位').fill('件');
+    await productModal.getByRole('button', { name: /保\s*存/ }).click();
+    await expect(page.getByRole('cell', { name: sku, exact: true })).toBeVisible();
+
+    await page.getByRole('tab', { name: '仓库', exact: true }).click();
+    await page.getByRole('button', { name: /新增仓库/ }).click();
+    const warehouseModal = page.getByRole('dialog');
+    await warehouseModal.getByLabel('仓库编码').fill(warehouseCode);
+    await warehouseModal.getByLabel('仓库名称').fill('E2E 一号仓');
+    await warehouseModal.getByRole('button', { name: /保\s*存/ }).click();
+    await expect(page.getByRole('cell', { name: warehouseCode, exact: true })).toBeVisible();
+
+    // 入库 10：草稿不改变库存，完成后库存为 10
+    await page.getByRole('tab', { name: '库存单据', exact: true }).click();
+    await page.getByRole('button', { name: /新增单据/ }).click();
+    const orderModal = page.getByRole('dialog');
+    await selectOption(page, orderModal.locator('.ant-select').filter({ hasText: '请选择仓库' }), warehouseCode);
+    await selectOption(page, orderModal.locator('.ant-select').filter({ hasText: '选择商品' }), sku);
+    await orderModal.getByLabel('明细数量 1').fill('10');
+    await orderModal.getByRole('button', { name: /创建草稿/ }).click();
+    await expect(orderModal).toBeHidden();
+    const inboundRow = page.getByRole('row').filter({ hasText: `${sku} × 10` }).filter({ hasText: '入库' });
+    await expect(inboundRow).toContainText('草稿');
+    await inboundRow.getByRole('button', { name: /完\s*成/ }).click();
+    await page.locator('.ant-popover').filter({ hasText: '确定完成' }).getByRole('button', { name: '确认完成' }).click();
+    await expect(inboundRow).toContainText('已完成');
+
+    await page.getByRole('tab', { name: '库存', exact: true }).click();
+    const stockRow = page.getByRole('row').filter({ hasText: sku });
+    await expect(stockRow).toContainText('10 件');
+
+    // 出库 3：库存降为 7
+    await page.getByRole('tab', { name: '库存单据', exact: true }).click();
+    await page.getByRole('button', { name: /新增单据/ }).click();
+    const outModal = page.getByRole('dialog');
+    await selectOption(page, outModal.locator('.ant-select').first(), '出库');
+    await selectOption(page, outModal.locator('.ant-select').filter({ hasText: '请选择仓库' }), warehouseCode);
+    await selectOption(page, outModal.locator('.ant-select').filter({ hasText: '选择商品' }), sku);
+    await outModal.getByLabel('明细数量 1').fill('3');
+    await outModal.getByRole('button', { name: /创建草稿/ }).click();
+    await expect(outModal).toBeHidden();
+    const outRow = page.getByRole('row').filter({ hasText: `${sku} × 3` }).filter({ hasText: '出库' });
+    await outRow.getByRole('button', { name: /完\s*成/ }).click();
+    await page.locator('.ant-popover').filter({ hasText: '确定完成' }).getByRole('button', { name: '确认完成' }).click();
+    await expect(outRow).toContainText('已完成');
+    await page.getByRole('tab', { name: '库存', exact: true }).click();
+    await expect(page.getByRole('row').filter({ hasText: sku })).toContainText('7 件');
+
+    // 超卖出库 100：提示库存不足，单据保持草稿后可取消
+    await page.getByRole('tab', { name: '库存单据', exact: true }).click();
+    await page.getByRole('button', { name: /新增单据/ }).click();
+    const overModal = page.getByRole('dialog');
+    await selectOption(page, overModal.locator('.ant-select').first(), '出库');
+    await selectOption(page, overModal.locator('.ant-select').filter({ hasText: '请选择仓库' }), warehouseCode);
+    await selectOption(page, overModal.locator('.ant-select').filter({ hasText: '选择商品' }), sku);
+    await overModal.getByLabel('明细数量 1').fill('100');
+    await overModal.getByRole('button', { name: /创建草稿/ }).click();
+    await expect(overModal).toBeHidden();
+    const overRow = page.getByRole('row').filter({ hasText: `${sku} × 100` }).filter({ hasText: '出库' });
+    await overRow.getByRole('button', { name: /完\s*成/ }).click();
+    await page.locator('.ant-popover').filter({ hasText: '确定完成' }).getByRole('button', { name: '确认完成' }).click();
+    await expect(page.getByText(`库存不足：${sku} 当前 7，需要 100`)).toBeVisible();
+    await expect(overRow).toContainText('草稿');
+    await overRow.getByRole('button', { name: /取\s*消/ }).click();
+    await page.locator('.ant-popover').filter({ hasText: '确定取消' }).getByRole('button', { name: '确认取消' }).click();
+    await expect(overRow).toContainText('已取消');
+
+    // 流水：入库 +10 余额 10，出库 -3 余额 7
+    await page.getByRole('tab', { name: '库存流水', exact: true }).click();
+    const ledgerIn = page.getByRole('row').filter({ hasText: sku }).filter({ hasText: '入库' });
+    await expect(ledgerIn).toContainText('+10');
+    await expect(ledgerIn).toContainText('10');
+    const ledgerOut = page.getByRole('row').filter({ hasText: sku }).filter({ hasText: '出库' });
+    await expect(ledgerOut).toContainText('-3');
+    await expect(ledgerOut).toContainText('7');
+  });
+
   test('editor 登录后只读：看不到写操作入口', async ({ page }) => {
     await login(page, 'editor', 'demo123');
     await expect(page).toHaveURL(/\/dashboard$/);
 
     await expect(page.getByRole('link', { name: /操作审计/ })).toHaveCount(0);
+    await page.getByRole('link', { name: /库存管理/ }).click();
+    await expect(page).toHaveURL(/\/inventory$/);
+    await expect(page.getByText('仅可查看库存、单据与流水')).toBeVisible();
+    await expect(page.getByRole('button', { name: /新增商品/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /编\s*辑/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /删\s*除/ })).toHaveCount(0);
     await page.goto('/users');
     await expect(page.getByText('仅可查看用户列表')).toBeVisible();
     await expect(page.getByRole('cell', { name: /editor/ })).toBeVisible();

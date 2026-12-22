@@ -65,3 +65,107 @@ model AuditLog {
   @@index([targetType])
   @@index([createdAt])
 }
+
+// 供应链最小闭环：商品/仓库主数据 → 入库/出库单据 → 库存余额 → 库存流水。
+// 主数据被库存或单据引用时删除由关系约束阻止，服务层会先给出业务错误。
+model Product {
+  id            Int              @id @default(autoincrement())
+  sku           String           @unique
+  name          String
+  unit          String
+  active        Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  stocks        Stock[]
+  orderLines    StockOrderLine[]
+  ledgerEntries StockLedger[]
+}
+
+model Warehouse {
+  id            Int              @id @default(autoincrement())
+  code          String           @unique
+  name          String
+  active        Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  stocks        Stock[]
+  orders        StockOrder[]
+  ledgerEntries StockLedger[]
+}
+
+// 库存余额：同一商品在同一仓库只有一条记录，数量不可为负（出库用条件更新防超卖）。
+model Stock {
+  id          Int       @id @default(autoincrement())
+  productId   Int
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  warehouseId Int
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  quantity    Int       @default(0)
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([productId, warehouseId])
+  @@index([warehouseId])
+}
+
+// 库存单据：草稿不改变库存；完成时在同一事务内更新库存、写流水与审计。
+model StockOrder {
+  id                  Int              @id @default(autoincrement())
+  orderNo             String           @unique
+  type                String
+  status              String           @default("DRAFT")
+  warehouseId         Int
+  warehouse           Warehouse        @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  remark              String?
+  createdById         Int
+  createdByUsername   String
+  createdAt           DateTime         @default(now())
+  completedAt         DateTime?
+  completedById       Int?
+  completedByUsername String?
+  cancelledAt         DateTime?
+  cancelledById       Int?
+  cancelledByUsername String?
+  lines               StockOrderLine[]
+  ledgerEntries       StockLedger[]
+
+  @@index([status])
+  @@index([type])
+  @@index([warehouseId])
+  @@index([createdAt])
+}
+
+model StockOrderLine {
+  id        Int        @id @default(autoincrement())
+  orderId   Int
+  order     StockOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity  Int
+
+  @@unique([orderId, productId])
+  @@index([productId])
+}
+
+// 库存流水：只追加；quantity 为带符号变动（入库为正、出库为负），balanceAfter 为变动后余额快照。
+model StockLedger {
+  id               Int        @id @default(autoincrement())
+  orderId          Int
+  order            StockOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderNo          String
+  type             String
+  productId        Int
+  product          Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  warehouseId      Int
+  warehouse        Warehouse  @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  quantity         Int
+  balanceAfter     Int
+  operatorId       Int
+  operatorUsername String
+  createdAt        DateTime   @default(now())
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([warehouseId])
+  @@index([type])
+  @@index([createdAt])
+}
