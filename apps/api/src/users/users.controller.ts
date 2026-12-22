@@ -1,59 +1,67 @@
 import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseIntPipe,
-  Patch,
-  Post,
-  Query,
-  UseGuards,
+  Body, Controller, Delete, Get, HttpCode, HttpStatus, Param,
+  ParseIntPipe, Patch, Post, Query, UseGuards,
 } from '@nestjs/common';
+import {
+  ApiBearerAuth, ApiCookieAuth, ApiCreatedResponse, ApiForbiddenResponse,
+  ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { Roles } from '../auth/roles.decorator';
-import { RolesGuard } from '../auth/roles.guard';
+import { Permissions } from '../auth/permissions.decorator';
+import { PermissionsGuard } from '../auth/permissions.guard';
+import { ApiErrorDto, PaginatedUsersDto, PublicUserDto, UserStatsDto } from '../contracts/api.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
 
+@ApiTags('users')
+@ApiCookieAuth('accessToken')
+@ApiBearerAuth('bearerAuth')
+@ApiUnauthorizedResponse({ type: ApiErrorDto })
+@ApiForbiddenResponse({ type: ApiErrorDto })
 @Controller('users')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get()
+  @Permissions('users:read')
+  @ApiOperation({ operationId: 'usersList', summary: '分页查询用户' })
+  @ApiOkResponse({ type: PaginatedUsersDto })
   findAll(@Query() query: ListUsersQueryDto) {
     return this.usersService.findAll(query);
   }
 
   @Get('stats')
+  @Permissions('users:stats')
+  @ApiOperation({ operationId: 'usersStats', summary: '统计各角色用户数量' })
+  @ApiOkResponse({ type: UserStatsDto })
   stats() {
     return this.usersService.stats();
   }
 
-  // 写操作仅管理员可用；登录/查询对所有角色开放
   @Post()
-  @Roles('admin')
+  @Permissions('users:create')
+  @ApiOperation({ operationId: 'usersCreate', summary: '新增用户' })
+  @ApiCreatedResponse({ type: PublicUserDto })
   create(@Body() dto: CreateUserDto) {
     return this.usersService.create(dto);
   }
 
   @Patch(':id')
-  @Roles('admin')
-  update(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: UpdateUserDto,
-  ) {
+  @Permissions('users:update')
+  @ApiOperation({ operationId: 'usersUpdate', summary: '更新用户（role 字段另需角色更新权限）' })
+  @ApiOkResponse({ type: PublicUserDto })
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
     return this.usersService.update(id, dto);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Roles('admin')
+  @Permissions('users:delete')
+  @ApiOperation({ operationId: 'usersDelete', summary: '删除用户' })
+  @ApiNoContentResponse()
   async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
     await this.usersService.remove(id);
   }

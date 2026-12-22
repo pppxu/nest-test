@@ -34,6 +34,7 @@ import {
   useUpdateUser,
   useUsers,
   type UsersQuery,
+  type UpdateUserPayload,
 } from '@/lib/queries';
 import {
   createUserSchema,
@@ -87,7 +88,12 @@ export default function UsersPage() {
   }, [searchInput]);
 
   const profileQuery = useProfile();
-  const isAdmin = profileQuery.data?.role === 'admin';
+  const permissions = profileQuery.data?.permissions ?? [];
+  const canCreate = permissions.includes('users:create');
+  const canUpdate = permissions.includes('users:update');
+  const canDelete = permissions.includes('users:delete');
+  const canChangeRole = permissions.includes('users:role:update');
+  const canWrite = canCreate || canUpdate || canDelete;
   const usersQuery = useUsers(filter);
   const createMutation = useCreateUser();
   const updateMutation = useUpdateUser();
@@ -160,10 +166,10 @@ export default function UsersPage() {
       return;
     }
     setEditError('');
-    const payload: { name: string; role: UserRole; password?: string } = {
-      name: values.name,
-      role: values.role,
-    };
+    const payload: UpdateUserPayload = { name: values.name };
+    if (canChangeRole) {
+      payload.role = values.role;
+    }
     if (values.password) {
       payload.password = values.password;
     }
@@ -225,20 +231,22 @@ export default function UsersPage() {
     },
   ];
 
-  if (isAdmin) {
+  if (canUpdate || canDelete) {
     columns.push({
       title: '操作',
       key: 'actions',
       render: (_, user) => (
         <Space size="small">
-          <Button
-            size="small"
-            icon={<EditOutlined />}
-            onClick={() => openEdit(user)}
-          >
-            编辑
-          </Button>
-          <Popconfirm
+          {canUpdate && (
+            <Button
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => openEdit(user)}
+            >
+              编辑
+            </Button>
+          )}
+          {canDelete && <Popconfirm
             title={`确定删除用户「${user.username}」吗？`}
             okText="删除"
             cancelText="取消"
@@ -254,7 +262,7 @@ export default function UsersPage() {
             >
               删除
             </Button>
-          </Popconfirm>
+          </Popconfirm>}
         </Space>
       ),
     });
@@ -262,11 +270,11 @@ export default function UsersPage() {
 
   return (
     <>
-      {!isAdmin && !profileQuery.isPending && (
+      {!canWrite && !profileQuery.isPending && (
         <Alert
           type="info"
           showIcon
-          title={`当前角色为「${ROLE_LABELS[profileQuery.data?.role ?? 'viewer']}」，仅可查看用户列表；新增、编辑、删除需要管理员权限`}
+          title={`当前角色为「${ROLE_LABELS[profileQuery.data?.role ?? 'viewer']}」，仅可查看用户列表；缺少新增、编辑、删除权限`}
         />
       )}
 
@@ -279,7 +287,7 @@ export default function UsersPage() {
         }
         extra={
           <Space>
-            {isAdmin && (
+            {canCreate && (
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
@@ -388,7 +396,7 @@ export default function UsersPage() {
                 <Select
                   {...field}
                   options={ROLE_OPTIONS}
-                  disabled={editing?.username === 'admin'}
+                  disabled={!canChangeRole || editing?.username === 'admin'}
                 />
               </Form.Item>
             )}
@@ -489,7 +497,7 @@ export default function UsersPage() {
                   validateStatus={fieldState.error ? 'error' : undefined}
                   help={fieldState.error?.message}
                 >
-                  <Select {...field} options={ROLE_OPTIONS} />
+                  <Select {...field} options={ROLE_OPTIONS} disabled={!canChangeRole} />
                 </Form.Item>
               )}
             />

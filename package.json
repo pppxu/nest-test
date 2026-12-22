@@ -7,19 +7,24 @@
     "dev:api": "pnpm --filter api dev",
     "dev:web": "pnpm --filter web dev",
     "db:view": "npx -y sqlite-dashboard --port 4000 apps/api/dev.db",
-    "build": "pnpm -r build",
+    "build": "pnpm openapi:generate && pnpm --filter web build",
+    "openapi:generate": "node scripts/generate-openapi.mjs",
+    "openapi:check": "node scripts/generate-openapi.mjs --check",
     "lint": "pnpm --filter @admin-lab/shared build && pnpm -r lint",
     "test": "pnpm --filter @admin-lab/shared build && pnpm -r test",
     "verify": "node scripts/verify.mjs",
     "e2e": "pnpm run e2e:prepare && playwright test",
-    "e2e:prepare": "pnpm --filter @admin-lab/shared build && pnpm --filter api build && NEXT_PUBLIC_API_URL=http://localhost:3101 pnpm --filter web build && node e2e/prepare-db.mjs",
+    "e2e:prepare": "pnpm openapi:generate && NEXT_PUBLIC_API_URL=http://localhost:3101 pnpm --filter web build && node e2e/prepare-db.mjs",
     "e2e:headed": "pnpm run e2e:prepare && playwright test --headed",
     "e2e:ui": "pnpm run e2e:prepare && playwright test --ui",
     "e2e:debug": "pnpm run e2e:prepare && playwright test --debug"
   },
   "devDependencies": {
+    "@admin-lab/shared": "workspace:*",
     "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.4",
-    "concurrently": "^10.1.0"
+    "concurrently": "^10.1.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "~5.9.3"
   }
 }

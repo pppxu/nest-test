@@ -4,14 +4,14 @@
 
 ## 功能
 
-- JWT 登录（HttpOnly Cookie），`proxy.ts` 做路由守卫，未登录跳 `/login`
-- 权限控制：`RolesGuard` + `@Roles('admin')`，新增/编辑/删除仅管理员可操作，editor/viewer 只读；前端按角色隐藏写操作入口
+- Access / Refresh 登录（HttpOnly Cookie）：15 分钟 access token + 7 天绝对有效期的会话，refresh token 轮换与重放撤销；`proxy.ts` 做 Cookie 存在性检查，最终由 API 校验会话
+- 权限控制：`PermissionsGuard` + 接口权限点，新增/编辑/删除与修改角色分别授权；admin 全部权限，editor/viewer 保持只读，前端按 profile 返回的权限隐藏入口
 - 后台布局（Ant Design v6）：侧边栏、顶栏、用户信息、退出
 - 仪表盘：用户统计 + API 健康检查
 - 用户管理：分页、搜索（用户名/姓名）、角色筛选、新增、编辑（姓名/角色/密码）、删除（SQLite + Prisma 持久化，数据文件 `apps/api/dev.db`）
-- 服务端数据用 `@tanstack/react-query` 统一管理：30 秒 `staleTime`、翻页保留上一页数据、写操作后 invalidate 列表与统计、401 全局清理 Cookie 并跳登录
+- 服务端数据用 `@tanstack/react-query` 统一管理：30 秒 `staleTime`、翻页保留上一页数据、写操作后 invalidate 列表/统计/profile；401 自动刷新一次，刷新失效才清理 Cookie 并跳登录
 - 表单校验：前端 React Hook Form + Zod（antd 输入组件用 `Controller` 接入），后端 class-validator DTO
-- 共享类型：`@admin-lab/shared` 包统一角色、API 契约类型与错误码
+- 共享领域常量：`@admin-lab/shared` 统一角色、权限点、Cookie 名与错误码；API 请求/响应类型由后端 OpenAPI 生成，契约漂移纳入 `pnpm verify`
 
 ## 目录结构
 
@@ -21,7 +21,7 @@ admin-lab/
 │   ├── api/        # NestJS 后端（端口 3001）
 │   │   ├── prisma/       # schema、迁移、种子脚本
 │   │   └── src/
-│   │       ├── auth/     # 登录、JWT 守卫、RolesGuard / @Roles
+│   │       ├── auth/     # 登录、刷新、会话撤销、JWT / PermissionsGuard
 │   │       ├── common/   # ApiException、全局异常过滤器
 │   │       ├── prisma/   # PrismaService（SQLite 适配器）
 │   │       └── users/    # 用户 CRUD
@@ -33,7 +33,7 @@ admin-lab/
 │       │   └── (admin)/  # 后台布局、仪表盘、用户管理
 │       └── lib/          # api client、React Query hooks、Zod 表单规则、类型
 ├── packages/
-│   └── shared/     # @admin-lab/shared：前后端共享的角色、契约类型、错误码
+│   └── shared/     # @admin-lab/shared：角色、权限点、Cookie 名、错误码
 ├── pnpm-workspace.yaml
 └── package.json
 ```
@@ -50,6 +50,7 @@ pnpm dev
 
 > 数据库文件 `apps/api/dev.db` 已在 .gitignore 中；删掉它再跑一遍 migrate + seed 即可重置数据。
 > 改 `prisma/schema.prisma` 后执行 `pnpm --filter api db:migrate --name 描述` 生成并应用迁移。
+> 已有项目升级本次鉴权功能：先 `pnpm install`，再 `pnpm --filter api db:deploy` 应用已有迁移，最后 `pnpm dev`；只新增会话/刷新凭据表，不重置用户数据。旧 JWT 不含 sessionId，需要重新登录。验证过程中只迁移了独立测试库，开发库仍需你执行此步骤。
 > 查看数据：`pnpm db:view` 后浏览器打开 http://127.0.0.1:4000（只看本地开发库）；也可用 `sqlite3 apps/api/dev.db ".tables"` 或 DBX 打开 `apps/api/dev.db`。Prisma 7 自带的 `prisma studio` 暂不支持 SQLite。
 
 - 前端：http://localhost:3000
@@ -72,6 +73,8 @@ pnpm dev:api
 | `pnpm lint` | 全部子包 TypeScript 检查 |
 | `pnpm test` | 运行全部测试（后端 e2e + 前端 Vitest） |
 | `pnpm verify` | 工具无关的验证入口，按 git 改动范围依次执行类型检查 → Vitest → Jest → Playwright，首个失败即停；`--list` 只看计划，`--all` 跑全部，`--base=<ref>` 与指定提交对比 |
+| `pnpm openapi:generate` | 离线生成 API OpenAPI JSON 与前端类型，不依赖运行中的服务或开发数据库 |
+| `pnpm openapi:check` | 重新生成并比对契约，不覆盖文件；漂移时返回非零，已纳入 verify |
 | `pnpm --filter api test` | 仅后端 e2e（自动重建独立测试库 `dev.test.db`，不动 `dev.db`） |
 | `pnpm --filter web test` | 仅前端 Vitest |
 | `pnpm e2e` | Playwright 端到端测试（无头 Chromium，自动构建 + 重建 `dev.e2e.db` + 拉起 3100/3101） |
@@ -79,6 +82,7 @@ pnpm dev:api
 | `pnpm e2e:ui` | 同上，打开 Playwright UI 模式（回放步骤、时间旅行、查选择器） |
 | `pnpm e2e:debug` | 同上，单步暂停 + Inspector 调试 |
 | `pnpm --filter api db:migrate` | 生成并应用数据库迁移 |
+| `pnpm --filter api db:deploy` | 应用仓库已有迁移，不生成新迁移、不重置用户数据 |
 | `pnpm --filter api db:seed` | 写入演示账号（已存在不覆盖） |
 | `pnpm db:view` | 浏览器查看 SQLite（http://127.0.0.1:4000） |
 
@@ -87,16 +91,33 @@ pnpm dev:api
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/health` | 否 | 健康检查 |
-| POST | `/auth/login` | 否 | 登录（200），签发 JWT 写入 HttpOnly Cookie，返回 `{ user }` |
-| POST | `/auth/logout` | 否 | 清除登录 Cookie（204） |
-| GET | `/auth/profile` | 是 | 当前登录用户 |
+| POST | `/auth/login` | 否 | 登录（200），写入 access/refresh 两个 HttpOnly Cookie，返回 `{ user }`（含权限点） |
+| POST | `/auth/refresh` | refresh Cookie | 消费旧 refresh token、签发新 token 与 access Cookie，返回 `{ user }`（200） |
+| POST | `/auth/logout` | 可选 | 撤销当前会话、清除两个 Cookie（204），重复调用幂等 |
+| GET | `/auth/profile` | 是 | 当前登录用户及实时角色、权限点 |
 | GET | `/users?page=1&pageSize=10&search=&role=` | 是 | 用户分页列表，返回 `{ items, total, page, pageSize }`；`search` 匹配用户名/姓名，`role` 为 `admin/editor/viewer` |
 | GET | `/users/stats` | 是 | 用户统计，返回 `{ total, admin, editor, viewer }`（仪表盘用，一次 groupBy） |
-| POST | `/users` | 是（admin） | 新增用户 |
-| PATCH | `/users/:id` | 是（admin） | 修改姓名/角色/密码（字段都可选，密码留空不改；内置 admin 不可改角色） |
-| DELETE | `/users/:id` | 是（admin） | 删除用户（204；内置 admin 不可删） |
+| POST | `/users` | `users:create` | 新增用户；创建非 viewer 角色额外需要 `users:role:update` |
+| PATCH | `/users/:id` | `users:update` | 修改姓名/密码；提交角色还需 `users:role:update`；内置 admin 不可改角色 |
+| DELETE | `/users/:id` | `users:delete` | 删除用户（204；内置 admin 不可删） |
 
-鉴权方式：登录后后端写入 HttpOnly Cookie `admin_lab_token`（2 小时，`SameSite=Lax`，生产环境走 `Secure`），前端 `apiFetch` 自动带 `credentials: 'include'`；接口仍兼容请求头 `Authorization: Bearer <token>`，方便 curl/Postman 调试。未登录访问后台页面会被 `apps/web/proxy.ts` 重定向到 `/login`（Next.js 16 把 middleware 更名为 proxy）。注意前后端要用同一个主机名（都用 `localhost`），混用 `127.0.0.1` 会因 Cookie 不共享导致一直跳登录页。
+鉴权方式：登录写入 `admin_lab_token`（access JWT，15 分钟）和 `admin_lab_refresh`（随机令牌，会话绝对有效期 7 天）；均为 HttpOnly、`SameSite=Lax`、`Path=/`，`APP_ENV=production` 时使用 Secure。Cookie 名来自共享包，响应体不返回令牌。接口仍支持 access token 的 `Authorization: Bearer <token>` 以便调试，但每次请求也必须通过服务端会话校验。
+
+access 失效时 `apiFetch` 调 `/auth/refresh`，成功后重试原请求一次；同一页面的并发请求共用一次刷新，较晚返回的旧 401 不再轮换。登录/刷新/登出接口自身不触发自动刷新；403 不刷新，刷新网络或服务端临时失败保留错误与有效 Cookie，不误踢会话；登录/登出推进身份边界并等待已发起的刷新，旧请求不能用新身份重试。refresh Cookie 有效时 `proxy.ts` 允许页面加载并由 API 恢复会话；失效后清 Cookie、清缓存并回到登录页。前后端必须使用同一主机名（如都用 `localhost`），不能混用 `127.0.0.1`。
+
+### 会话与权限点
+
+- `AuthSession` 保存用户、绝对过期时间与撤销状态；`RefreshToken` 仅保存 SHA-256 哈希、所属会话及消费状态，不保存明文令牌。
+- refresh 每次只能消费一次；重放已消费的 token 会撤销整个会话。旧 access token、最新 refresh token 都会随之失效。多个标签页同时刷新可能触发严格重放保护，需要重新登录；当前单飞协调限定同一页面。
+- 登出撤销当前会话；修改密码撤销该用户全部会话；删除用户级联删除会话。角色修改后，下一次请求按数据库中的新角色授权，不信任 JWT 中的旧角色。
+- 权限点：`users:read`、`users:stats`、`users:create`、`users:update`、`users:delete`、`users:role:update`。admin 全部，editor/viewer 只有前两项；不新增权限管理页面。
+- 浏览器非安全方法的 Origin 必须是配置的前端或 API 自身地址，防止跨来源刷新、登出与写操作；无 Origin 的 curl/Supertest 调试不受影响。
+
+### OpenAPI 契约
+
+API 启动后提供 `/docs`（Swagger UI）和 `/docs-json`（JSON）。后端 DTO 与响应装饰器是 API 契约来源；修改接口后执行 `pnpm openapi:generate`，更新 `apps/api/openapi.json` 与 `apps/web/lib/generated/api.ts`，不要手改生成文件。前端通过生成的 `components` / `operations` 引用请求与响应类型，共享包只保留领域常量和错误码。
+
+生成过程使用内存 SQLite，不连接开发数据库，也不需要 API 正在运行。`pnpm openapi:check` 只比对生成结果并报告漂移，不自动更新文件，以免掩盖漏提交的契约修改。类型检查验证静态契约，Jest/Playwright 继续验证实际响应与行为，OpenAPI 本身不是运行时响应校验器。
 
 ## 响应约定
 
@@ -112,18 +133,19 @@ pnpm dev:api
 | `VALIDATION_FAILED` | 400 | 入参校验失败，`message` 为多条提示用「；」拼接 |
 | `INVALID_CREDENTIALS` | 401 | 用户名或密码错误 |
 | `AUTH_REQUIRED` | 401 | 未登录（缺 Cookie / Bearer Token） |
-| `TOKEN_INVALID` | 401 | Token 无效或已过期 |
+| `TOKEN_INVALID` | 401 | Access token 无效、已过期或会话已撤销 |
+| `REFRESH_TOKEN_INVALID` | 401 | Refresh token 无效、过期、已使用或会话已撤销 |
 | `FORBIDDEN` | 403 | 当前角色无权执行（如 editor/viewer 调用写接口） |
 | `USER_NOT_FOUND` | 404 | 用户不存在 |
 | `USERNAME_TAKEN` | 409 | 用户名已存在 |
 | `ADMIN_PROTECTED` | 400 | 内置管理员受保护（不可删除、不可改角色） |
 | `BAD_REQUEST` / `NOT_FOUND` / `INTERNAL_ERROR` | 400/404/500 | 兜底通用码 |
 
-实现：业务异常抛 `ApiException(code, message, status)`（`apps/api/src/common/api-exception.ts`），全局 `ApiExceptionFilter` 统一输出；错误码与契约类型集中在共享包 `packages/shared`（`@admin-lab/shared`，前后端同源）；前端 `ApiError` 同时携带 `status`、`message`、`code`。
+实现：业务异常抛 `ApiException(code, message, status)`（`apps/api/src/common/api-exception.ts`），全局 `ApiExceptionFilter` 统一输出；错误码集中在共享包 `packages/shared`（`@admin-lab/shared`）；API 契约类型由 OpenAPI 生成；前端 `ApiError` 同时携带 `status`、`message`、`code`。
 
-权限：`UsersController` 上挂 `@UseGuards(JwtAuthGuard, RolesGuard)`，写接口加 `@Roles('admin')`（`apps/api/src/auth/roles.guard.ts` 读取 `@Roles` 元数据并与 `request.user.role` 比对）；读取类接口所有已登录角色可用。
+权限：`UsersController` 使用 `JwtAuthGuard` 校验会话，再由 `PermissionsGuard` 检查 `@Permissions(...)`。列表需要 `users:read`，统计需要 `users:stats`；写接口分别需要对应权限，PATCH 的角色字段额外受保护。前端只负责隐藏入口，最终安全边界始终在后端。
 
-数据请求与缓存：接口响应统一 `Cache-Control: no-store` 且关闭 ETag，不产生 304；前端不再手写请求缓存，统一交给 React Query（`apps/web/lib/queries.ts`）——查询 `staleTime: 30s`、不重试、不随窗口聚焦重拉；列表翻页用 `keepPreviousData`；新增/编辑/删除成功后 invalidate `['users']` 与 `['user-stats']`；任意查询返回 401 时 `Providers` 里的 `QueryCache.onError` 会调用登出接口清 Cookie、清空缓存并整页跳转 `/login`。开发模式 StrictMode 的 effect 双跑也会被 React Query 的请求去重合并成一次。
+数据请求与缓存：接口响应统一 `Cache-Control: no-store` 且关闭 ETag，不产生 304；前端不再手写请求缓存，统一交给 React Query（`apps/web/lib/queries.ts`）——查询 `staleTime: 30s`、不重试、不随窗口聚焦重拉；列表翻页用 `keepPreviousData`；新增/编辑/删除成功后 invalidate `['users']` 与 `['user-stats']`；自动刷新后查询或 mutation 仍返回 401 时，`Providers` 的全局处理器调用登出接口清 Cookie、清空缓存并跳 `/login`。开发模式 StrictMode 的 effect 双跑也会被 React Query 的请求去重合并成一次。
 
 ## 环境变量
 
@@ -143,21 +165,23 @@ pnpm dev:api
 
 ## 测试
 
-- 后端 `apps/api/test/app.e2e-spec.ts`（22 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计等）。
+- 后端 `apps/api/test/app.e2e-spec.ts`（66 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计等）。
   - `test/global-setup.js` 每次先用 Prisma 迁移 + seed 重建独立测试库 `apps/api/dev.test.db`；`test/setup-env.js` 在任何模块加载前把 `DATABASE_URL` 指向它，`@nestjs/config` 不会覆盖已存在的环境变量，因此不会碰 `dev.db`。
+  - 新增会话/权限/契约用例：轮换、重放撤销、并发刷新、过期/登出/改密/删除失效、实时角色权限、Origin 拦截、OpenAPI 响应、可选字段拒绝 null，以及登录改密竞争与刷新失败回滚。事务回滚测试会刻意触发数据库错误并产生 `unhandled exception` 日志，只要对应测试通过即为预期；不需要修改产品日志来隐藏它。
   - Nest 12 的包是 ESM，Node 24 下需 `NODE_OPTIONS=--experimental-vm-modules` 让 Jest 支持 `require(esm)`，已写进 `apps/api` 的 `test` 脚本。
   - 分页与角色筛选属性测试：`fast-check` 每项执行 100 组输入（含固定边界案例），生成 0～130 个用户、合法页码与 `pageSize`（1～100）及角色组合；校验精确结果、顺序、筛选总数和密码哈希不泄露，覆盖空结果、尾页、超出末页与 100 条上限。每次生成/缩减前重置专用测试用户，种子账号不受影响。已纳入原有 Jest 与 `pnpm verify`，不需要单独的属性测试框架入口。
   - 单独运行属性测试：`pnpm --filter api test --testNamePattern=属性测试 --showSeed`。失败时 fast-check 会输出 seed、path 和缩减后的反例；测试使用 `jest.getSeed()`，可用 `pnpm --filter api test --testNamePattern=属性测试 --seed=<失败日志中的seed> --showSeed` 重放相同输入序列。
-- 前端 `apps/web/**/*.test.{ts,tsx}`（12 条）：Vitest + jsdom + Testing Library。
-  - `lib/api.test.ts`：`credentials: 'include'` / `cache: 'no-store'`、204 不解析、ApiError 带 code、校验数组消息拼接
+- 前端 `apps/web/**/*.test.{ts,tsx}`（29 条）：Vitest + jsdom + Testing Library。
+  - `lib/api.test.ts`：Cookie/no-store、204、ApiError、自动刷新与单飞、迟到 401、失败停止、403/鉴权动作不刷新和刷新网络错误
+  - `proxy.test.ts`：无 Cookie 跳登录，仅 access 或 refresh Cookie 时允许 API 完成最终校验
   - `lib/queries.test.ts`：`usersQueryPath` 分页/搜索/角色参数拼接与编码
   - `lib/schemas.test.ts`：Zod 表单规则与中文提示
   - `app/login/page.test.tsx`：空提交显示校验提示、提交成功带 Cookie 调登录并跳转
 - 共享包 `packages/shared` 在 dev/lint/test 前会自动 `tsc` 构建出 `dist`（根脚本与各包 `predev`/`pretest` 已处理）；改完共享类型记得跑 `pnpm --filter @admin-lab/shared build`。
-- 浏览器 E2E `e2e/admin-lab.spec.ts`（5 条）：`@playwright/test`，真 Chromium 走完整链路（浏览器 → Next → API → SQLite）。
+- 浏览器 E2E `e2e/admin-lab.spec.ts`（6 条）：`@playwright/test`，真 Chromium 走完整链路（浏览器 → Next → API → SQLite）。
   - `pnpm e2e` 流程：构建 shared/api/web（前端带 `NEXT_PUBLIC_API_URL=http://localhost:3101`）→ `e2e/prepare-db.mjs` 重建并 seed 独立测试库 `apps/api/dev.e2e.db` → Playwright 按 `playwright.config.ts` 的 `webServer` 自动拉起 API(3101, `node apps/api/dist/main.js`) 和 Web(3100, `next start`) → 跑用例 → 自动关闭。
   - 用 3100/3101 是为了不和本地正在跑的 `pnpm dev`（3000/3001 + `dev.db`）冲突；`dev.e2e.db` 已 gitignore。
-  - 用例：未登录重定向、密码错误提示、admin 登录并完成新增/编辑/删除、editor 只读界面、退出后不可再访问。
+  - 用例：未登录重定向、密码错误提示、admin CRUD、editor 只读、access Cookie 缺失时刷新并轮换、退出清两个 Cookie 后不可再访问。
   - 首次使用需 `pnpm exec playwright install chromium` 下载浏览器；失败截图/trace 在 `test-results/`（已 gitignore）。
   - 注意：`pnpm e2e` 会以 3101 的 API 地址重新构建 `apps/web/.next`（`next dev` 用 `.next/dev` 不受影响；若之后要默认端口跑 `next start`，先重新 `pnpm build`）；e2e 中的 `nest build` 会清空 `apps/api/dist`，正在跑的 `dev:api` watcher 可能需要重启。
   - 环境标识：`NODE_ENV` 交给 Next 自己管理，不在 shell 全局 export；业务环境用 `APP_ENV`（后端判断 Cookie 是否 Secure）与 `NEXT_PUBLIC_APP_ENV`（仪表盘显示）。Playwright 的 API webServer 显式传 `APP_ENV=development`，保证 http 下 Cookie 不带 Secure。
@@ -188,6 +212,6 @@ pnpm verify --all             # 不依赖改动范围，执行全部检查
 ## 学习路线建议
 
 1. 换成 PostgreSQL（用 Docker 跑库，改 Prisma provider 和 DATABASE_URL 后重新生成迁移）
-2. 登录加 refresh token，或把角色权限细化到接口/字段级
-3. 由 OpenAPI 生成接口文档与前端类型（进一步替代手写契约）
+2. 已完成：refresh token 轮换、会话撤销、接口与角色字段权限点
+3. 已完成：OpenAPI 文档、前端类型生成和契约漂移检查
 4. 接入 CI（GitHub Actions）：push 时自动跑 `pnpm lint`、`pnpm test`、`pnpm e2e`

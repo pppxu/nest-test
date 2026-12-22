@@ -9,16 +9,17 @@ import type {
   Health,
   PaginatedUsers,
   User,
+  CurrentUser,
   UserRole,
   UserStats,
 } from './types';
 
-export interface UsersQuery {
-  page: number;
-  pageSize: number;
-  search: string;
+import type { operations } from './generated/api';
+
+type UsersQueryParameters = NonNullable<operations['usersList']['parameters']['query']>;
+export type UsersQuery = Required<Omit<UsersQueryParameters, 'role'>> & {
   role: '' | UserRole;
-}
+};
 
 // 纯函数便于单测：分页/搜索/角色筛选拼成接口路径
 export function usersQueryPath(query: UsersQuery): string {
@@ -46,7 +47,7 @@ export const queryKeys = {
 export function useProfile() {
   return useQuery({
     queryKey: queryKeys.profile,
-    queryFn: () => apiFetch<User>('/auth/profile'),
+    queryFn: () => apiFetch<CurrentUser>('/auth/profile'),
   });
 }
 
@@ -79,21 +80,12 @@ function useInvalidateUsers() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.usersRoot });
     void queryClient.invalidateQueries({ queryKey: queryKeys.userStats });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.profile });
   };
 }
 
-export interface CreateUserPayload {
-  username: string;
-  name: string;
-  password: string;
-  role: UserRole;
-}
-
-export interface UpdateUserPayload {
-  name: string;
-  role: UserRole;
-  password?: string;
-}
+export type CreateUserPayload = NonNullable<operations['usersCreate']['requestBody']>['content']['application/json'];
+export type UpdateUserPayload = NonNullable<operations['usersUpdate']['requestBody']>['content']['application/json'];
 
 export function useCreateUser() {
   const invalidate = useInvalidateUsers();

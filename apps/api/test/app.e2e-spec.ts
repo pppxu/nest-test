@@ -1,11 +1,25 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ExecutionContext, INestApplication, ValidationPipe } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { PermissionsGuard } from '../src/auth/permissions.guard';
+import { PERMISSIONS_KEY } from '../src/auth/permissions.decorator';
+import { UsersController } from '../src/users/users.controller';
+import { UsersService } from '../src/users/users.service';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import * as fc from 'fast-check';
-import { USER_ROLES, type PaginatedUsers, type UserRole } from '@admin-lab/shared';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { createHash } from 'node:crypto';
+import {
+  AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME, PERMISSIONS, ROLE_PERMISSIONS,
+  USER_ROLES, type UserRole,
+} from '@admin-lab/shared';
+import type { JwtPayload } from '../src/auth/jwt-payload';
 import { AppModule } from '../src/app.module';
 import { ApiExceptionFilter } from '../src/common/api-exception.filter';
 import { PrismaService } from '../src/prisma/prisma.service';
+import type { PaginatedUsers } from '../src/users/user.model';
+import { setupOpenApi } from '../src/openapi';
 
 describe('Admin Lab API (e2e)', () => {
   let app: INestApplication;
@@ -20,15 +34,12 @@ describe('Admin Lab API (e2e)', () => {
     // 与 main.ts 保持一致：全局校验 + 统一错误过滤器
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.useGlobalFilters(new ApiExceptionFilter());
+    setupOpenApi(app);
     await app.init();
     prisma = app.get(PrismaService);
 
-    const res = await request(app.getHttpServer())
-      .post('/auth/login')
-      .send({ username: 'admin', password: 'admin123' })
-      .expect(200);
-    const setCookie = res.headers['set-cookie'] as unknown as string[];
-    adminCookie = setCookie[0].split(';')[0];
+    app.get(ConfigService).set('APP_ENV', 'development');
+    app.get(ConfigService).set('WEB_ORIGIN', 'http://localhost:3000');
   });
 
   afterAll(async () => {
@@ -36,16 +47,45 @@ describe('Admin Lab API (e2e)', () => {
   });
 
   beforeEach(async () => {
+    // 会话真实撤销后不能跨用例复用 Cookie；每例清理会话并重新登录。
+    await prisma.authSession.deleteMany();
     // 清理每个用例创建的测试用户，保证种子数据只有 admin/editor/viewer
     await prisma.user.deleteMany({
       where: { username: { startsWith: 'test_' } },
     });
+    const res = await login('admin', 'admin123').expect(200);
+    adminCookie = cookies(res)[AUTH_COOKIE_NAME];
   });
 
   function login(username: string, password: string) {
     return request(app.getHttpServer())
       .post('/auth/login')
       .send({ username, password });
+  }
+
+  function cookies(res: request.Response): Record<string, string> {
+    return Object.fromEntries((res.headers['set-cookie'] as unknown as string[]).map((cookie) => {
+      const pair = cookie.split(';')[0];
+      return [pair.slice(0, pair.indexOf('=')), pair];
+    }));
+  }
+
+  function refresh(cookie: string) {
+    return request(app.getHttpServer()).post('/auth/refresh').set('Cookie', cookie);
+  }
+
+  function profile(cookie: string) {
+    return request(app.getHttpServer()).get('/auth/profile').set('Cookie', cookie);
+  }
+
+  function hashCookie(cookie: string): string {
+    return createHash('sha256').update(cookie.slice(cookie.indexOf('=') + 1)).digest('hex');
+  }
+
+  async function createTestUser(username: string, role: UserRole = 'viewer') {
+    const res = await request(app.getHttpServer()).post('/users').set('Cookie', adminCookie)
+      .send({ username, name: '测试鉴权用户', password: 'test123', role }).expect(201);
+    return res.body as { id: number; username: string };
   }
 
   async function getAdminId(): Promise<number> {
@@ -108,6 +148,319 @@ describe('Admin Lab API (e2e)', () => {
       expect(res.status).toBe(204);
       const setCookie = res.headers['set-cookie'] as unknown as string[];
       expect(setCookie[0]).toContain('Expires=Thu, 01 Jan 1970');
+    });
+  });
+
+  describe('会话、刷新与实时身份', () => {
+    it('双 Cookie、15 分钟 JWT、7 天绝对会话；响应与数据库不泄露原始凭据', async () => {
+      const start = Date.now();
+      const res = await login('admin', 'admin123').expect(200);
+      const pairs = cookies(res);
+      const headers = res.headers['set-cookie'] as unknown as string[];
+      expect(headers).toHaveLength(2);
+      for (const header of headers) {
+        expect(header).toContain('HttpOnly');
+        expect(header).toContain('Path=/');
+        expect(header).toContain('SameSite=Lax');
+        expect(header).not.toContain('Secure');
+      }
+      expect(headers[0]).toContain('Max-Age=900');
+      const rawRefresh = pairs[REFRESH_COOKIE_NAME].split('=')[1];
+      expect(rawRefresh).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(Buffer.from(rawRefresh, 'base64url')).toHaveLength(32);
+      const payload = await app.get(JwtService).verifyAsync<JwtPayload>(pairs[AUTH_COOKIE_NAME].split('=')[1]);
+      expect(Object.keys(payload).sort()).toEqual(['exp', 'iat', 'sessionId', 'sub']);
+      expect(payload.exp! - payload.iat!).toBe(15 * 60);
+      const session = await prisma.authSession.findUniqueOrThrow({ where: { id: payload.sessionId }, include: { refreshTokens: true } });
+      expect(session.expiresAt.getTime()).toBeGreaterThanOrEqual(start + 7 * 24 * 60 * 60 * 1000);
+      expect(session.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      expect(session.refreshTokens).toHaveLength(1);
+      expect(session.refreshTokens[0]).toMatchObject({ hash: hashCookie(pairs[REFRESH_COOKIE_NAME]), usedAt: null, expiresAt: session.expiresAt });
+      expect(session.refreshTokens[0].hash).toMatch(/^[a-f0-9]{64}$/);
+      expect(JSON.stringify(session)).not.toContain(rawRefresh);
+      expect(Object.keys(res.body)).toEqual(['user']);
+      expect(Object.keys(res.body.user).sort()).toEqual(['createdAt', 'id', 'name', 'permissions', 'role', 'username']);
+      expect(res.body.user.permissions).toEqual([...PERMISSIONS]);
+      expect(JSON.stringify(res.body)).not.toMatch(/accessToken|refreshToken|passwordHash|sessionId|"hash"/);
+      expect(JSON.stringify(res.body)).not.toContain(rawRefresh);
+    });
+
+    it('校验旧密码期间密码已更新时，不得建立新的有效会话', async () => {
+      await createTestUser('test_login_race');
+      const users = app.get(UsersService);
+      const findUser = users.findByUsername.bind(users);
+      const snapshot = jest.spyOn(users, 'findByUsername').mockImplementationOnce(async (username) => {
+        const user = await findUser(username);
+        await users.update(user!.id, { password: 'changed123' });
+        return user;
+      });
+      try {
+        const res = await login('test_login_race', 'test123');
+        expect(res.status).toBe(401);
+        expect(res.body.code).toBe('INVALID_CREDENTIALS');
+        const user = await findUser('test_login_race');
+        expect(await prisma.authSession.count({ where: { userId: user!.id, revokedAt: null } })).toBe(0);
+      } finally {
+        snapshot.mockRestore();
+      }
+      await login('test_login_race', 'changed123').expect(200);
+    });
+
+    it('刷新插入失败时消费回滚，保留 Cookie 和有效会话以便重试', async () => {
+      const pair = cookies(await login('admin', 'admin123').expect(200));
+      const hash = hashCookie(pair[REFRESH_COOKIE_NAME]);
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER test_refresh_failure BEFORE INSERT ON "RefreshToken"
+        BEGIN SELECT RAISE(ABORT, 'test refresh failure'); END`);
+      try {
+        const res = await refresh(pair[REFRESH_COOKIE_NAME]);
+        expect(res.status).toBe(500);
+        expect(res.headers['set-cookie']).toBeUndefined();
+        const token = await prisma.refreshToken.findUniqueOrThrow({ where: { hash }, include: { session: true } });
+        expect(token.usedAt).toBeNull();
+        expect(token.session.revokedAt).toBeNull();
+        await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER test_refresh_failure');
+      }
+      await refresh(pair[REFRESH_COOKIE_NAME]).expect(200);
+    });
+
+    it('只有 APP_ENV=production 设置 Secure，登出清除相同 Cookie 属性', async () => {
+      const config = app.get(ConfigService);
+      config.set('APP_ENV', 'production');
+      try {
+        const res = await login('admin', 'admin123').expect(200);
+        for (const header of res.headers['set-cookie'] as unknown as string[]) expect(header).toContain('Secure');
+        const logout = await request(app.getHttpServer()).post('/auth/logout').set('Cookie', cookies(res)[REFRESH_COOKIE_NAME]).expect(204);
+        for (const header of logout.headers['set-cookie'] as unknown as string[]) {
+          expect(header).toContain('Secure');
+          expect(header).toContain('HttpOnly');
+          expect(header).toContain('SameSite=Lax');
+          expect(header).toContain('Expires=Thu, 01 Jan 1970');
+        }
+      } finally {
+        config.set('APP_ENV', 'development');
+      }
+    });
+
+    it.each(USER_ROLES)('profile 返回 %s 的当前权限并保留公开用户字段', async (role) => {
+      const res = await login(role, role === 'admin' ? 'admin123' : 'demo123').expect(200);
+      const result = await profile(cookies(res)[AUTH_COOKIE_NAME]).expect(200);
+      expect(result.body).toEqual(res.body.user);
+      expect(result.body.permissions).toEqual([...ROLE_PERMISSIONS[role]]);
+      expect(result.body).not.toHaveProperty('passwordHash');
+    });
+
+    it('正常刷新轮换只返回 user，消费旧 hash，新凭据沿用会话绝对截止时间', async () => {
+      const loggedIn = await login('viewer', 'demo123').expect(200);
+      const old = cookies(loggedIn);
+      const original = await prisma.refreshToken.findUniqueOrThrow({ where: { hash: hashCookie(old[REFRESH_COOKIE_NAME]) } });
+      const res = await refresh(old[REFRESH_COOKIE_NAME]).expect(200);
+      const next = cookies(res);
+      expect(next[REFRESH_COOKIE_NAME]).not.toBe(old[REFRESH_COOKIE_NAME]);
+      expect(Object.keys(res.body)).toEqual(['user']);
+      expect(res.body.user).toEqual(loggedIn.body.user);
+      expect(JSON.stringify(res.body)).not.toMatch(/accessToken|refreshToken|passwordHash|sessionId|"hash"/);
+      const consumed = await prisma.refreshToken.findUniqueOrThrow({ where: { hash: original.hash } });
+      expect(consumed.usedAt).toBeInstanceOf(Date);
+      const replacement = await prisma.refreshToken.findUniqueOrThrow({ where: { hash: hashCookie(next[REFRESH_COOKIE_NAME]) } });
+      expect(replacement).toMatchObject({ sessionId: original.sessionId, expiresAt: original.expiresAt, usedAt: null });
+      const refreshHeader = (res.headers['set-cookie'] as unknown as string[]).find((header) => header.startsWith(`${REFRESH_COOKIE_NAME}=`))!;
+      expect(refreshHeader).toContain(`Expires=${original.expiresAt.toUTCString()}`);
+      await profile(next[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(next[REFRESH_COOKIE_NAME]).expect(200);
+    });
+
+    it('重放已消费旧凭据提交整段会话撤销，使新旧 access 和 refresh 都失效', async () => {
+      const loggedIn = await login('viewer', 'demo123').expect(200);
+      const old = cookies(loggedIn);
+      const first = await refresh(old[REFRESH_COOKIE_NAME]).expect(200);
+      const next = cookies(first);
+      const independent = cookies(await login('viewer', 'demo123').expect(200));
+      const replay = await refresh(old[REFRESH_COOKIE_NAME]).expect(401);
+      expect(replay.body.code).toBe('REFRESH_TOKEN_INVALID');
+      expect(replay.headers['set-cookie']).toHaveLength(2);
+      for (const header of replay.headers['set-cookie'] as unknown as string[]) expect(header).toContain('Expires=Thu, 01 Jan 1970');
+      const token = await prisma.refreshToken.findUniqueOrThrow({ where: { hash: hashCookie(old[REFRESH_COOKIE_NAME]) }, include: { session: true } });
+      expect(token.session.revokedAt).toBeInstanceOf(Date);
+      for (const pair of [old, next]) {
+        const denied = await profile(pair[AUTH_COOKIE_NAME]).expect(401);
+        expect(denied.body.code).toBe('TOKEN_INVALID');
+        const deniedRefresh = await refresh(pair[REFRESH_COOKIE_NAME]).expect(401);
+        expect(deniedRefresh.body.code).toBe('REFRESH_TOKEN_INVALID');
+      }
+      await profile(independent[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(independent[REFRESH_COOKIE_NAME]).expect(200);
+    });
+
+    it('并发两次旧 refresh 至多一次成功，另一重放撤销会话且不增加第三条凭据', async () => {
+      const loggedIn = await login('viewer', 'demo123').expect(200);
+      const old = cookies(loggedIn);
+      const responses = await Promise.all([refresh(old[REFRESH_COOKIE_NAME]), refresh(old[REFRESH_COOKIE_NAME])]);
+      expect(responses.map((res) => res.status).sort()).toEqual([200, 401]);
+      const rejected = responses.find((res) => res.status === 401)!;
+      expect(rejected.body.code).toBe('REFRESH_TOKEN_INVALID');
+      const success = cookies(responses.find((res) => res.status === 200)!);
+      await profile(success[AUTH_COOKIE_NAME]).expect(401);
+      await refresh(success[REFRESH_COOKIE_NAME]).expect(401);
+      const token = await prisma.refreshToken.findUniqueOrThrow({ where: { hash: hashCookie(old[REFRESH_COOKIE_NAME]) }, include: { session: true } });
+      expect(token.session.revokedAt).toBeInstanceOf(Date);
+      expect(await prisma.refreshToken.count({ where: { sessionId: token.sessionId } })).toBe(2);
+    });
+
+    it.each(['missing', 'unknown', 'expired-token', 'expired-session', 'revoked'] as const)('%s refresh 返回统一 401 并清双 Cookie', async (reason) => {
+      const loggedIn = await login('viewer', 'demo123').expect(200);
+      const pair = cookies(loggedIn);
+      const hash = hashCookie(pair[REFRESH_COOKIE_NAME]);
+      const token = await prisma.refreshToken.findUniqueOrThrow({ where: { hash } });
+      if (reason === 'expired-token') await prisma.refreshToken.update({ where: { hash }, data: { expiresAt: new Date(0) } });
+      if (reason === 'expired-session') await prisma.authSession.update({ where: { id: token.sessionId }, data: { expiresAt: new Date(0) } });
+      if (reason === 'revoked') await prisma.authSession.update({ where: { id: token.sessionId }, data: { revokedAt: new Date() } });
+      const res = reason === 'missing'
+        ? await request(app.getHttpServer()).post('/auth/refresh')
+        : await refresh(reason === 'unknown' ? `${REFRESH_COOKIE_NAME}=unknown-token` : pair[REFRESH_COOKIE_NAME]);
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe('REFRESH_TOKEN_INVALID');
+      expect(res.headers['set-cookie']).toHaveLength(2);
+      for (const header of res.headers['set-cookie'] as unknown as string[]) expect(header).toContain('Expires=Thu, 01 Jan 1970');
+      expect(await prisma.refreshToken.count({ where: { sessionId: token.sessionId } })).toBe(1);
+    });
+
+    it.each(['access', 'refresh'] as const)('只带 %s 也能登出撤销；无凭据登出幂等 204', async (credential) => {
+      const res = await login('viewer', 'demo123').expect(200);
+      const pair = cookies(res);
+      await request(app.getHttpServer()).post('/auth/logout')
+        .set('Cookie', pair[credential === 'access' ? AUTH_COOKIE_NAME : REFRESH_COOKIE_NAME]).expect(204);
+      const access = await profile(pair[AUTH_COOKIE_NAME]).expect(401);
+      expect(access.body.code).toBe('TOKEN_INVALID');
+      const refreshRes = await refresh(pair[REFRESH_COOKIE_NAME]).expect(401);
+      expect(refreshRes.body.code).toBe('REFRESH_TOKEN_INVALID');
+      await request(app.getHttpServer()).post('/auth/logout').expect(204);
+      await request(app.getHttpServer()).post('/auth/logout').expect(204);
+    });
+
+    it('伪造 access 中的 sessionId 不能通过登出撤销别人的会话', async () => {
+      const res = await login('viewer', 'demo123').expect(200);
+      const pair = cookies(res);
+      const jwt = app.get(JwtService);
+      const payload = await jwt.verifyAsync<JwtPayload>(pair[AUTH_COOKIE_NAME].split('=')[1]);
+      const forged = await jwt.signAsync({ sub: payload.sub, sessionId: payload.sessionId }, { secret: 'wrong-signing-key' });
+      await request(app.getHttpServer()).post('/auth/logout').set('Authorization', `Bearer ${forged}`).expect(204);
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(pair[REFRESH_COOKIE_NAME]).expect(200);
+    });
+
+    it('密码更新撤销该用户所有会话，旧密码和两组 access/refresh 全失效', async () => {
+      const user = await createTestUser('test_password');
+      const sessions = await Promise.all([login(user.username, 'test123'), login(user.username, 'test123')]);
+      for (const res of sessions) expect(res.status).toBe(200);
+      await request(app.getHttpServer()).patch(`/users/${user.id}`).set('Cookie', adminCookie)
+        .send({ password: 'newpass123' }).expect(200);
+      for (const res of sessions) {
+        const pair = cookies(res);
+        expect((await profile(pair[AUTH_COOKIE_NAME]).expect(401)).body.code).toBe('TOKEN_INVALID');
+        expect((await refresh(pair[REFRESH_COOKIE_NAME]).expect(401)).body.code).toBe('REFRESH_TOKEN_INVALID');
+      }
+      expect(await prisma.authSession.count({ where: { userId: user.id, revokedAt: null } })).toBe(0);
+      await login(user.username, 'test123').expect(401);
+      await login(user.username, 'newpass123').expect(200);
+      await profile(adminCookie).expect(200);
+    });
+
+    it('撤销发生数据库错误时，密码更新与会话撤销整体回滚', async () => {
+      const user = await createTestUser('test_password_rollback');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const before = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      // 只在独立 dev.test.db 注入真实数据库故障，不增加测试专属产品分支。
+      expect(app.get(ConfigService).get('DATABASE_URL')).toBe('file:./dev.test.db');
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER test_revoke_failure BEFORE UPDATE OF revokedAt ON AuthSession
+        WHEN NEW.userId = ${user.id} BEGIN SELECT RAISE(ABORT, 'test revoke failure'); END`);
+      try {
+        await request(app.getHttpServer()).patch(`/users/${user.id}`).set('Cookie', adminCookie)
+          .send({ password: 'newpass123' }).expect(500);
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER test_revoke_failure');
+      }
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      expect(after.passwordHash).toBe(before.passwordHash);
+      await login(user.username, 'test123').expect(200);
+      await login(user.username, 'newpass123').expect(401);
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(pair[REFRESH_COOKIE_NAME]).expect(200);
+    });
+
+    it('角色降级立即限制旧 access，profile/refresh 都反映数据库新权限', async () => {
+      const user = await createTestUser('test_downgrade', 'admin');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      await request(app.getHttpServer()).patch(`/users/${user.id}`).set('Cookie', adminCookie).send({ role: 'viewer' }).expect(200);
+      const current = await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      expect(current.body).toMatchObject({ role: 'viewer', permissions: [...ROLE_PERMISSIONS.viewer] });
+      const denied = await request(app.getHttpServer()).post('/users').set('Cookie', pair[AUTH_COOKIE_NAME])
+        .send({ username: 'test_denied', name: '禁止新增', password: 'test123' }).expect(403);
+      expect(denied.body.code).toBe('FORBIDDEN');
+      const updated = await refresh(pair[REFRESH_COOKIE_NAME]).expect(200);
+      expect(updated.body.user).toMatchObject({ role: 'viewer', permissions: [...ROLE_PERMISSIONS.viewer] });
+    });
+
+    it('即使已签名 JWT 声称 admin，也以数据库 viewer 权限为准；旧格式和过期 JWT 无效', async () => {
+      const res = await login('viewer', 'demo123').expect(200);
+      const pair = cookies(res);
+      const jwt = app.get(JwtService);
+      const payload = await jwt.verifyAsync<JwtPayload>(pair[AUTH_COOKIE_NAME].split('=')[1]);
+      const claimed = await jwt.signAsync({ sub: payload.sub, sessionId: payload.sessionId, role: 'admin', username: 'admin' });
+      const denied = await request(app.getHttpServer()).post('/users').set('Authorization', `Bearer ${claimed}`).send({}).expect(403);
+      expect(denied.body.code).toBe('FORBIDDEN');
+      const old = await jwt.signAsync({ sub: payload.sub, role: 'admin', username: 'admin' });
+      const expired = await jwt.signAsync({ sub: payload.sub, sessionId: payload.sessionId }, { expiresIn: -1 });
+      const mismatch = await jwt.signAsync({ sub: 1, sessionId: payload.sessionId });
+      for (const token of [old, expired, mismatch]) {
+        const invalid = await request(app.getHttpServer()).get('/auth/profile').set('Authorization', `Bearer ${token}`).expect(401);
+        expect(invalid.body.code).toBe('TOKEN_INVALID');
+      }
+      await request(app.getHttpServer()).get('/users').set('Authorization', `Bearer ${pair[AUTH_COOKIE_NAME].split('=')[1]}`).expect(200);
+    });
+
+    it('会话绝对过期使仍有效的 JWT 失效', async () => {
+      const pair = cookies(await login('viewer', 'demo123').expect(200));
+      const token = await prisma.refreshToken.findUniqueOrThrow({ where: { hash: hashCookie(pair[REFRESH_COOKIE_NAME]) } });
+      await prisma.authSession.update({ where: { id: token.sessionId }, data: { expiresAt: new Date(0) } });
+      expect((await profile(pair[AUTH_COOKIE_NAME]).expect(401)).body.code).toBe('TOKEN_INVALID');
+    });
+
+    it('删除用户级联清理会话和 refresh，旧 access 立即失效', async () => {
+      const user = await createTestUser('test_deleted');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      await request(app.getHttpServer()).delete(`/users/${user.id}`).set('Cookie', adminCookie).expect(204);
+      expect(await prisma.authSession.count({ where: { userId: user.id } })).toBe(0);
+      expect(await prisma.refreshToken.findUnique({ where: { hash: hashCookie(pair[REFRESH_COOKIE_NAME]) } })).toBeNull();
+      expect((await profile(pair[AUTH_COOKIE_NAME]).expect(401)).body.code).toBe('TOKEN_INVALID');
+      expect((await refresh(pair[REFRESH_COOKIE_NAME]).expect(401)).body.code).toBe('REFRESH_TOKEN_INVALID');
+    });
+  });
+
+  describe('Origin 写请求保护', () => {
+    it.each([
+      ['post', '/auth/login', { username: 'admin', password: 'admin123' }],
+      ['post', '/auth/refresh', {}],
+      ['post', '/auth/logout', {}],
+      ['post', '/users', { username: 'test_origin', name: '跨站', password: 'test123' }],
+      ['patch', '/users/2', { name: '跨站修改' }],
+      ['delete', '/users/2', {}],
+    ] as const)('外部 Origin 阻止 %s %s', async (method, path, body) => {
+      const res = await request(app.getHttpServer())[method](path).set('Cookie', adminCookie)
+        .set('Origin', 'https://evil.example').send(body).expect(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+      await profile(adminCookie).expect(200);
+    });
+
+    it('允许 WEB_ORIGIN、API 自身 Origin 和无 Origin；不阻止安全读请求', async () => {
+      await request(app.getHttpServer()).post('/auth/login').set('Origin', 'http://localhost:3000')
+        .send({ username: 'admin', password: 'admin123' }).expect(200);
+      const viewer = cookies(await login('viewer', 'demo123').expect(200));
+      await request(app.getHttpServer()).post('/auth/refresh').set('Host', 'api.example:3001')
+        .set('Origin', 'http://api.example:3001').set('Cookie', viewer[REFRESH_COOKIE_NAME]).expect(200);
+      await request(app.getHttpServer()).get('/users').set('Origin', 'https://evil.example').set('Cookie', adminCookie).expect(200);
+      await request(app.getHttpServer()).head('/users').set('Origin', 'https://evil.example').set('Cookie', adminCookie).expect(200);
     });
   });
 
@@ -316,6 +669,21 @@ describe('Admin Lab API (e2e)', () => {
       });
     });
 
+    it('创建用户的可选角色字段不接受 null', async () => {
+      const res = await createUser('test_null_role', { role: null });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+    });
+
+    it.each(['name', 'role', 'password'])('更新用户的可选 %s 字段不接受 null', async (field) => {
+      const res = await request(app.getHttpServer())
+        .patch('/users/2')
+        .set('Cookie', adminCookie)
+        .send({ [field]: null });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+    });
+
     it('新增参数校验失败返回 400 VALIDATION_FAILED', async () => {
       const res = await createUser('ab', { password: '123' });
       expect(res.status).toBe(400);
@@ -404,7 +772,7 @@ describe('Admin Lab API (e2e)', () => {
     });
   });
 
-  describe('角色权限（RolesGuard）', () => {
+  describe('角色实时权限（PermissionsGuard）', () => {
     it.each(['editor', 'viewer'])(
       '%s 可以读取列表与统计，但写操作返回 403 FORBIDDEN',
       async (username) => {
@@ -454,6 +822,69 @@ describe('Admin Lab API (e2e)', () => {
         expect(deleteRes.body).toEqual(forbidden);
       },
     );
+  });
+
+  describe('接口权限声明与 role 字段附加权限', () => {
+    const reflector = new Reflector();
+    const guard = new PermissionsGuard(reflector);
+
+    function context(handler: keyof UsersController, permissions: readonly string[], body: object = {}): ExecutionContext {
+      return {
+        getHandler: () => UsersController.prototype[handler],
+        getClass: () => UsersController,
+        switchToHttp: () => ({ getRequest: () => ({ user: { permissions }, body }) }),
+      } as unknown as ExecutionContext;
+    }
+
+    it.each([
+      ['findAll', 'users:read'], ['stats', 'users:stats'], ['create', 'users:create'],
+      ['update', 'users:update'], ['remove', 'users:delete'],
+    ] as const)('%s 精确声明并检查 %s 权限', (handler, permission) => {
+      expect(reflector.get(PERMISSIONS_KEY, UsersController.prototype[handler])).toEqual([permission]);
+      expect(guard.canActivate(context(handler, [permission]))).toBe(true);
+      expect(() => guard.canActivate(context(handler, PERMISSIONS.filter((value) => value !== permission))))
+        .toThrow('没有权限执行该操作');
+    });
+
+    it('创建高权限角色还需 role:update，只有 create 只能创建默认 viewer', () => {
+      expect(guard.canActivate(context('create', ['users:create'], {}))).toBe(true);
+      expect(guard.canActivate(context('create', ['users:create'], { role: 'viewer' }))).toBe(true);
+      for (const role of ['admin', 'editor']) {
+        expect(() => guard.canActivate(context('create', ['users:create'], { role }))).toThrow('没有权限执行该操作');
+        expect(guard.canActivate(context('create', ['users:create', 'users:role:update'], { role }))).toBe(true);
+      }
+    });
+
+    it('普通更新只需 update；role 字段必须同时有 update 与 role:update，不能只靠其中之一', () => {
+      expect(guard.canActivate(context('update', ['users:update'], { name: '改名' }))).toBe(true);
+      for (const role of ['viewer', 'admin', null]) {
+        expect(() => guard.canActivate(context('update', ['users:update'], { role }))).toThrow('没有权限执行该操作');
+        expect(() => guard.canActivate(context('update', ['users:role:update'], { role }))).toThrow('没有权限执行该操作');
+        expect(guard.canActivate(context('update', ['users:update', 'users:role:update'], { role }))).toBe(true);
+      }
+    });
+  });
+
+  describe('OpenAPI 契约', () => {
+    it('公开文档描述实际接口、权限枚举与响应，但不暴露密码哈希', async () => {
+      const res = await request(app.getHttpServer()).get('/docs-json').expect(200);
+      expect(res.body.paths['/auth/refresh'].post.operationId).toBe('authRefresh');
+      expect(res.body.paths['/users'].get.operationId).toBe('usersList');
+      expect(res.body.paths['/users/{id}'].patch.operationId).toBe('usersUpdate');
+      const schemas = res.body.components.schemas;
+      expect(schemas.Permission.enum).toEqual([...PERMISSIONS]);
+      expect(schemas.PublicUserDto.properties).not.toHaveProperty('passwordHash');
+      expect(schemas.CurrentUserDto.required).toContain('permissions');
+      expect(schemas.HealthDto.properties.time.format).toBe('date-time');
+      expect(schemas.CreateUserDto.properties.password.writeOnly).toBe(true);
+      expect(res.body.paths['/auth/logout'].post.responses['204']).not.toHaveProperty('content');
+    });
+
+    it('健康检查仍返回状态与合法 ISO 时间', async () => {
+      const res = await request(app.getHttpServer()).get('/health').expect(200);
+      expect(res.body.status).toBe('ok');
+      expect(new Date(res.body.time).toISOString()).toBe(res.body.time);
+    });
   });
 
   describe('统计与其他', () => {

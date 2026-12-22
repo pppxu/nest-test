@@ -13,27 +13,11 @@ export class ApiError extends Error {
   }
 }
 
-export interface ApiFetchOptions extends RequestInit {
-  // 扩展点保留给未来需要自定义请求选项的调用
-}
+let refreshPromise: Promise<void> | undefined;
+let refreshGeneration = 0;
+let authEpoch = 0;
 
-export async function apiFetch<T>(
-  path: string,
-  init: ApiFetchOptions = {},
-): Promise<T> {
-  const headers = new Headers(init.headers);
-  if (!(init.body instanceof FormData)) {
-    headers.set('Content-Type', 'application/json');
-  }
-
-  const response = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers,
-    // 登录态在 HttpOnly Cookie 里，跨端口请求必须显式携带
-    credentials: 'include',
-    // 不读/不写浏览器 HTTP 缓存，避免 304 和按 URL 缓存串用户
-    cache: 'no-store',
-  });
+async function parseResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let message = `请求失败 (${response.status})`;
     let code: string | undefined;
@@ -56,4 +40,66 @@ export async function apiFetch<T>(
     return undefined as T;
   }
   return (await response.json()) as T;
+}
+
+async function refreshSession(): Promise<void> {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const response = await fetch(`${API_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      await parseResponse(response);
+      refreshGeneration += 1;
+    })().finally(() => {
+      refreshPromise = undefined;
+    });
+  }
+  return refreshPromise;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!(init.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const options: RequestInit = {
+    ...init,
+    headers,
+    credentials: 'include',
+    cache: 'no-store',
+  };
+  const action = path.split('?')[0];
+  const authAction = ['/auth/login', '/auth/refresh', '/auth/logout'].includes(action);
+  const changesIdentity = action === '/auth/login' || action === '/auth/logout';
+  if (changesIdentity) authEpoch += 1;
+  const epoch = authEpoch;
+  const generation = refreshGeneration;
+
+  try {
+    if (changesIdentity && refreshPromise) {
+      // 等旧刷新落定再切换身份，避免迟到的 Set-Cookie 覆盖新登录或登出。
+      try { await refreshPromise; } catch { /* 身份切换仍应继续。 */ }
+    }
+    if (epoch !== authEpoch) throw new Error('登录会话已变化，请重新操作');
+    let response = await fetch(`${API_URL}${path}`, options);
+    if (response.status === 401 && !authAction) {
+      if (epoch !== authEpoch) throw new Error('登录会话已变化，请重新操作');
+      // 同一轮并发请求只轮换一次，较晚返回的旧 401 直接使用新 Cookie 重试。
+      if (generation === refreshGeneration) await refreshSession();
+      if (epoch !== authEpoch) throw new Error('登录会话已变化，请重新操作');
+      response = await fetch(`${API_URL}${path}`, options);
+    }
+    const result = await parseResponse<T>(response);
+    if (epoch !== authEpoch) throw new Error('登录会话已变化，请重新操作');
+    return result;
+  } catch (error) {
+    // 旧请求不以 401 通知全局处理器，防止它再登出新的登录会话。
+    if (epoch !== authEpoch) throw new Error('登录会话已变化，请重新操作');
+    throw error;
+  }
 }

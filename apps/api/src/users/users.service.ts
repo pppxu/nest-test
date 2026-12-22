@@ -140,7 +140,17 @@ export class UsersService {
     if (dto.password) {
       data.passwordHash = bcrypt.hashSync(dto.password, 10);
     }
-    const updated = await this.prisma.user.update({ where: { id }, data });
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({ where: { id }, data });
+      // 密码变化与所有会话撤销必须同事务提交，不能留下可继续刷新的旧凭据。
+      if (dto.password) {
+        await tx.authSession.updateMany({
+          where: { userId: id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+      return updatedUser;
+    });
     return this.toPublic(this.fromRow(updated));
   }
 

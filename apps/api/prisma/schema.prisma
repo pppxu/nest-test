@@ -19,4 +19,30 @@ model User {
   role         String   @default("viewer")
   passwordHash String
   createdAt    DateTime @default(now())
+  sessions     AuthSession[]
+}
+
+// 绝对到期会话；删除用户时级联清理会话及刷新凭据。
+model AuthSession {
+  id            String         @id @default(uuid())
+  userId        Int
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  createdAt     DateTime       @default(now())
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+}
+
+// 仅保存 SHA-256；已消费的记录保留，用于发现重放并撤销整段会话。
+model RefreshToken {
+  hash      String      @id
+  sessionId String
+  session   AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId])
 }

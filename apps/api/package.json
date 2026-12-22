@@ -7,11 +7,13 @@
     "dev": "prisma generate && nest start --watch",
     "build": "prisma generate && nest build",
     "start": "node dist/main.js",
+    "openapi:export": "node dist/export-openapi.js",
     "lint": "tsc --noEmit",
     "pretest": "pnpm --filter @admin-lab/shared build",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed"
   },
   "dependencies": {
@@ -21,6 +23,7 @@
     "@nestjs/core": "^12.6.3",
     "@nestjs/jwt": "^12.0.5",
     "@nestjs/platform-express": "^12.6.3",
+    "@nestjs/swagger": "12.1.3",
     "@prisma/adapter-better-sqlite3": "7.10.1",
     "@prisma/client": "7.10.1",
     "bcryptjs": "^3.0.3",

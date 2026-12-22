@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { ApiExceptionFilter } from './common/api-exception.filter';
+import { setupOpenApi } from './openapi';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -23,6 +24,7 @@ async function bootstrap() {
     next();
   });
   app.getHttpAdapter().getInstance().set('etag', false);
+  setupOpenApi(app);
   const port = Number(process.env.PORT ?? 3001);
   await app.listen(port);
   console.log(`API running at http://localhost:${port}`);

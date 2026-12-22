@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { OriginGuard } from './auth/origin.guard';
 import * as path from 'node:path';
 import { HealthController } from './health.controller';
 import { AuthModule } from './auth/auth.module';
@@ -18,5 +20,6 @@ import { UsersModule } from './users/users.module';
     AuthModule,
   ],
   controllers: [HealthController],
+  providers: [{ provide: APP_GUARD, useClass: OriginGuard }],
 })
 export class AppModule {}

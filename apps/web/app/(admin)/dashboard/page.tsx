@@ -37,12 +37,12 @@ const PRACTICE_TIPS = [
   {
     title: '登录鉴权升级',
     tag: '鉴权',
-    desc: '给登录加上 refresh token 与更细粒度的权限点',
+    desc: '已完成：refresh token 轮换、会话撤销与接口级权限点',
   },
   {
     title: '接口契约自动化',
     tag: '工程化',
-    desc: '由 OpenAPI 生成接口文档与前端类型，进一步减少手写契约',
+    desc: '已完成：OpenAPI 接口文档、前端类型生成与契约漂移检查',
   },
   {
     title: '接入持续集成',
@@ -77,7 +77,7 @@ const KPI_CARDS: {
   {
     key: 'editor',
     label: '编辑',
-    foot: '可管理用户',
+    foot: '用户列表与统计只读',
     tone: 'accent',
     icon: <EditOutlined />,
   },
@@ -251,7 +251,7 @@ export default function DashboardPage() {
                 {process.env.NEXT_PUBLIC_APP_ENV ?? 'development'}
               </Descriptions.Item>
               <Descriptions.Item label="鉴权方式">
-                JWT · HttpOnly Cookie
+                Access / Refresh · HttpOnly Cookie
               </Descriptions.Item>
               <Descriptions.Item label="健康检查">
                 <Typography.Text code>GET /health</Typography.Text>
@@ -263,7 +263,7 @@ export default function DashboardPage() {
 
       <Card
         title={
-          <CardTitle title="练习路线" subtitle="下一阶段可以动手做的四件事" />
+          <CardTitle title="练习路线" subtitle="已完成的能力与下一阶段练习" />
         }
       >
         <ol className="roadmap">

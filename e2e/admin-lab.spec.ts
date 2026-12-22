@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME } from '@admin-lab/shared';
 
 // 先全选清空再逐字输入：antd 受控密码框上直接 fill 会与默认值叠加（admin123 → admin123demo123）
 async function fillField(page: Page, locator: Locator, value: string) {
@@ -88,7 +89,28 @@ test.describe('Admin Lab E2E', () => {
     await expect(page.getByRole('button', { name: /删\s*除/ })).toHaveCount(0);
   });
 
-  test('退出登录后回到登录页，且无法再直接访问后台', async ({ page }) => {
+  test('access Cookie 缺失时通过 refresh Cookie 恢复会话并轮换令牌', async ({ page, context }) => {
+    await login(page, 'admin', 'admin123');
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByText('用户总数', { exact: true })).toBeVisible();
+    const before = (await context.cookies()).find((cookie) => cookie.name === REFRESH_COOKIE_NAME);
+    expect(before?.httpOnly).toBe(true);
+    await context.clearCookies({ name: AUTH_COOKIE_NAME });
+
+    const refreshed = page.waitForResponse((response) =>
+      response.url().endsWith('/auth/refresh') && response.request().method() === 'POST',
+    );
+    await page.goto('/users');
+    expect((await refreshed).status()).toBe(200);
+    await expect(page.getByRole('cell').filter({
+      has: page.getByText('admin', { exact: true }),
+    })).toBeVisible();
+    const after = await context.cookies();
+    expect(after.find((cookie) => cookie.name === AUTH_COOKIE_NAME)?.httpOnly).toBe(true);
+    expect(after.find((cookie) => cookie.name === REFRESH_COOKIE_NAME)?.value).not.toBe(before?.value);
+  });
+
+  test('退出登录后回到登录页，且无法再直接访问后台', async ({ page, context }) => {
     await login(page, 'admin', 'admin123');
     await expect(page).toHaveURL(/\/dashboard$/);
 
@@ -96,6 +118,9 @@ test.describe('Admin Lab E2E', () => {
     await expect(page).toHaveURL(/\/login$/);
     // 客户端 router.replace 还在收尾时立刻整页 goto 会被 Chromium 中断（net::ERR_ABORTED），等登录页真正渲染完再跳
     await expect(page.getByRole('button', { name: /登\s*录/ })).toBeVisible();
+    expect((await context.cookies()).filter((cookie) =>
+      cookie.name === AUTH_COOKIE_NAME || cookie.name === REFRESH_COOKIE_NAME,
+    )).toHaveLength(0);
 
     await page.goto('/dashboard');
     await expect(page).toHaveURL(/\/login$/);

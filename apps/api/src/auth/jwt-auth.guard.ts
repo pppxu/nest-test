@@ -1,75 +1,64 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  Injectable,
-} from '@nestjs/common';
-import { HttpStatus } from '@nestjs/common';
+import { CanActivate, ExecutionContext, HttpStatus, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { ERROR_CODES, ROLE_PERMISSIONS, USER_ROLES, type Permission, type UserRole } from '@admin-lab/shared';
 import type { Request } from 'express';
 import { ApiException } from '../common/api-exception';
-import { ERROR_CODES } from '@admin-lab/shared';
-import { AUTH_COOKIE_NAME } from './auth.constants';
-import { JwtPayload } from './jwt-payload';
+import { PrismaService } from '../prisma/prisma.service';
+import { readAccessToken } from './auth.tokens';
+import { isJwtPayload } from './jwt-payload';
 
 export interface AuthenticatedRequest extends Request {
-  user: JwtPayload;
-}
-
-function readCookie(
-  cookieHeader: string | undefined,
-  name: string,
-): string | undefined {
-  if (!cookieHeader) {
-    return undefined;
-  }
-  for (const part of cookieHeader.split(';')) {
-    const index = part.indexOf('=');
-    if (index === -1) {
-      continue;
-    }
-    if (part.slice(0, index).trim() === name) {
-      return part.slice(index + 1).trim();
-    }
-  }
-  return undefined;
+  user: {
+    sub: number;
+    sessionId: string;
+    username: string;
+    role: UserRole;
+    permissions: Permission[];
+  };
 }
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwtService: JwtService) {}
-
-  private extractToken(request: Request): string | undefined {
-    const fromCookie = readCookie(request.headers.cookie, AUTH_COOKIE_NAME);
-    if (fromCookie) {
-      return fromCookie;
-    }
-    // 兜底：仍支持 Authorization: Bearer <token>，方便 curl / Postman 调试
-    const header = request.headers.authorization;
-    if (header?.startsWith('Bearer ')) {
-      return header.slice('Bearer '.length);
-    }
-    return undefined;
-  }
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const token = this.extractToken(request);
+    const token = readAccessToken(request);
     if (!token) {
-      throw new ApiException(
-        ERROR_CODES.AUTH_REQUIRED,
-        '未登录',
-        HttpStatus.UNAUTHORIZED,
-      );
+      throw new ApiException(ERROR_CODES.AUTH_REQUIRED, '未登录', HttpStatus.UNAUTHORIZED);
     }
+    let payload: unknown;
     try {
-      request.user = await this.jwtService.verifyAsync<JwtPayload>(token);
+      payload = await this.jwtService.verifyAsync(token);
     } catch {
-      throw new ApiException(
-        ERROR_CODES.TOKEN_INVALID,
-        '登录已过期，请重新登录',
-        HttpStatus.UNAUTHORIZED,
-      );
+      throw this.invalidToken();
     }
+    if (!isJwtPayload(payload)) throw this.invalidToken();
+    const session = await this.prisma.authSession.findUnique({
+      where: { id: payload.sessionId },
+      include: { user: true },
+    });
+    if (!session || session.userId !== payload.sub || session.revokedAt ||
+      session.expiresAt <= new Date() || !session.user ||
+      !USER_ROLES.includes(session.user.role as UserRole)) {
+      throw this.invalidToken();
+    }
+    const role = session.user.role as UserRole;
+    // JWT 不携带可信角色；降级、删除和撤销在下一次请求立即生效。
+    request.user = {
+      sub: session.user.id,
+      sessionId: session.id,
+      username: session.user.username,
+      role,
+      permissions: [...ROLE_PERMISSIONS[role]],
+    };
     return true;
+  }
+
+  private invalidToken(): ApiException {
+    return new ApiException(ERROR_CODES.TOKEN_INVALID, '登录已过期，请重新登录', HttpStatus.UNAUTHORIZED);
   }
 }

@@ -16,16 +16,17 @@
 
 ## 命令与改动范围
 
+- 修改接口 DTO 或响应后执行 `pnpm openapi:generate`，审查并保留 OpenAPI JSON 与前端类型的生成差异，不手改生成文件。`pnpm verify` 的 `contract` 步骤调用 `pnpm openapi:check`，只比对、不覆盖；生成类型不能替代实际接口与浏览器测试。
 - `pnpm verify --list`：只列计划，不执行；不能作为验证通过的证据。
 - `pnpm verify --all`：运行全部检查，适用于改动范围不明确或需要全面回归。
 - `pnpm verify --base=<ref>`：与指定提交比较，如 `HEAD~1`、`origin/main`。默认比较 HEAD 与当前工作区（包含暂存与未跟踪文件）；代码已提交时必须指定合适的基准或用 `--all`，避免空计划被误判为通过。
 
 | 改动 | 默认检查 |
 | --- | --- |
-| `packages/shared/` | 类型检查、Vitest、Jest、Playwright |
-| `apps/api/` | 类型检查、Jest、Playwright |
-| `apps/web/` | 类型检查、Vitest、Playwright |
-| `e2e/`、`playwright.config.ts`、根 `tsconfig.json` | E2E 类型检查、Playwright |
+| `packages/shared/` | OpenAPI 契约检查、类型检查、Vitest、Jest、Playwright |
+| `apps/api/` | OpenAPI 契约检查、类型检查、Jest、Playwright |
+| `apps/web/` | OpenAPI 契约检查、类型检查、Vitest、Playwright |
+| `e2e/`、`playwright.config.ts`、根 `tsconfig.json` | OpenAPI 契约检查、E2E 类型检查、Playwright |
 | 仅 Markdown、`.gitignore` | 无自动测试；仍需核对文档与实际实现 |
 | 其他代码或根配置（含 `scripts/verify.mjs`） | 全部检查 |
 

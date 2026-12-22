@@ -1,46 +1,34 @@
-// 前后端共享的领域常量、错误码与 API 契约类型（改这里两边同步生效）
+// 前后端共享的领域常量与错误码；API 契约由后端 OpenAPI 生成。
 
 export type UserRole = 'admin' | 'editor' | 'viewer';
 
 // 角色合法取值，后端 DTO 校验与前端 Zod 规则共用
 export const USER_ROLES: UserRole[] = ['admin', 'editor', 'viewer'];
 
-// 接口返回的用户信息（createdAt 为 ISO 字符串，不含 passwordHash）
-export interface User {
-  id: number;
-  username: string;
-  name: string;
-  role: UserRole;
-  createdAt: string;
-}
+export const AUTH_COOKIE_NAME = 'admin_lab_token';
+export const REFRESH_COOKIE_NAME = 'admin_lab_refresh';
 
-export interface LoginResult {
-  user: User;
-}
+export const PERMISSIONS = [
+  'users:read',
+  'users:stats',
+  'users:create',
+  'users:update',
+  'users:delete',
+  'users:role:update',
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
 
-export interface PaginatedUsers {
-  items: User[];
-  total: number;
-  page: number;
-  pageSize: number;
-}
-
-export interface UserStats {
-  total: number;
-  admin: number;
-  editor: number;
-  viewer: number;
-}
-
-export interface Health {
-  status: string;
-  time: string;
-}
+export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
+  admin: PERMISSIONS,
+  editor: ['users:read', 'users:stats'],
+  viewer: ['users:read', 'users:stats'],
+};
 
 // 机器可读的业务错误码，前端可据此做分支判断；通用 HTTP 错误用状态码对应的默认码
 export const ERROR_CODES = {
   AUTH_REQUIRED: 'AUTH_REQUIRED',
   TOKEN_INVALID: 'TOKEN_INVALID',
+  REFRESH_TOKEN_INVALID: 'REFRESH_TOKEN_INVALID',
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
   FORBIDDEN: 'FORBIDDEN',
   USER_NOT_FOUND: 'USER_NOT_FOUND',
@@ -53,10 +41,3 @@ export const ERROR_CODES = {
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
-
-// 统一错误响应体：{ code, message, statusCode }
-export interface ApiErrorBody {
-  code: string;
-  message: string;
-  statusCode: number;
-}

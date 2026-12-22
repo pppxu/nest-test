@@ -1,7 +1,7 @@
 'use client';
 
 import { AntdRegistry } from '@ant-design/nextjs-registry';
-import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import type { ThemeConfig } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -71,9 +71,16 @@ function createQueryClient(): QueryClient {
       },
       mutations: { retry: false },
     },
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        if (error instanceof ApiError && error.status === 401) {
+          void handleUnauthorized(client);
+        }
+      },
+    }),
     queryCache: new QueryCache({
       onError: (error) => {
-        // 任何查询拿到 401（Cookie 过期/被清）都统一清理并跳登录页
+        // 自动刷新仍然返回 401 时，清理会话并跳登录页。
         if (error instanceof ApiError && error.status === 401) {
           void handleUnauthorized(client);
         }

@@ -15,9 +15,9 @@ const base = args.find((a) => a.startsWith('--base='))?.slice('--base='.length) 
 
 // 由便宜到贵排列，首个失败即停
 const CHECKS = {
+  contract: { cmd: 'pnpm openapi:check', desc: '离线 OpenAPI 契约与前端生成类型漂移检查（只读生成物）' },
   lint: { cmd: 'pnpm lint', desc: '全部子包 TypeScript 检查' },
-  // 根目录没有安装 typescript，借用 web 子包的 tsc
-  'lint:e2e': { cmd: 'pnpm --filter web exec tsc -p ../../tsconfig.json', desc: 'e2e 用例与 Playwright 配置类型检查' },
+  'lint:e2e': { cmd: 'pnpm exec tsc -p tsconfig.json', desc: 'e2e 用例与 Playwright 配置类型检查' },
   'test:web': { cmd: 'pnpm --filter web test', desc: '前端 Vitest' },
   'test:api': { cmd: 'pnpm --filter api test', desc: '后端 Jest + Supertest' },
   e2e: { cmd: 'pnpm e2e', desc: 'Playwright 浏览器端到端' },
@@ -27,10 +27,10 @@ const ORDER = Object.keys(CHECKS);
 // 改动路径 → 需要的检查；未命中任何规则的路径按「全部」处理
 const RULES = [
   [/\.md$|^\.gitignore$/, []],
-  [/^packages\/shared\//, ['lint', 'test:web', 'test:api', 'e2e']],
-  [/^apps\/api\//, ['lint', 'test:api', 'e2e']],
-  [/^apps\/web\//, ['lint', 'test:web', 'e2e']],
-  [/^e2e\/|^playwright\.config\.ts$|^tsconfig\.json$/, ['lint:e2e', 'e2e']],
+  [/^packages\/shared\//, ['contract', 'lint', 'test:web', 'test:api', 'e2e']],
+  [/^apps\/api\//, ['contract', 'lint', 'test:api', 'e2e']],
+  [/^apps\/web\//, ['contract', 'lint', 'test:web', 'e2e']],
+  [/^e2e\/|^playwright\.config\.ts$|^tsconfig\.json$/, ['contract', 'lint:e2e', 'e2e']],
 ];
 
 // 评判改动的检查自身：被改动时必须向用户单独说明
@@ -92,13 +92,14 @@ async function devApiUp() {
 
 for (const name of plan) {
   const { cmd, desc } = CHECKS[name];
-  const devApiBefore = name === 'e2e' && (await devApiUp());
+  const rebuildsApi = name === 'contract' || name === 'e2e';
+  const devApiBefore = rebuildsApi && (await devApiUp());
   const started = Date.now();
   const result = spawnSync(`${cmd} 2>&1`, { shell: true, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
 
   if (devApiBefore && !(await devApiUp())) {
-    console.log('提示：e2e 的 nest build 清空了 apps/api/dist，开发用 API(3001) 已停止，需重启 pnpm dev:api。');
+    console.log(`提示：${name} 的 nest build 清空了 apps/api/dist，开发用 API(3001) 已停止，需重启 pnpm dev:api。`);
   }
 
   if (result.status === 0) {

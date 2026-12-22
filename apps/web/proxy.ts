@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-// 与后端写入 Cookie 的名字保持一致（apps/api/src/auth/auth.constants.ts）
-const AUTH_COOKIE_NAME = 'admin_lab_token';
+import { AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME } from '@admin-lab/shared';
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const isLoggedIn = request.cookies.has(AUTH_COOKIE_NAME);
+  const isLoggedIn = request.cookies.has(AUTH_COOKIE_NAME)
+    || request.cookies.has(REFRESH_COOKIE_NAME);
 
   // 已登录时不再进入登录页
   if (pathname === '/login') {
