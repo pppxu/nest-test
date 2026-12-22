@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 校验原密码后改密并撤销本人全部会话 */
+        post: operations["authChangePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/profile": {
         parameters: {
             query?: never;
@@ -52,7 +69,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** 更新本人姓名并返回实时权限 */
+        patch: operations["authUpdateProfile"];
         trace?: never;
     };
     "/auth/refresh": {
@@ -67,6 +85,40 @@ export interface paths {
         /** 轮换刷新凭据 */
         post: operations["authRefresh"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询本人未撤销且未过期的登录会话 */
+        get: operations["authSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions/others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 撤销本人其他登录会话并保留当前会话 */
+        delete: operations["authRevokeOtherSessions"];
         options?: never;
         head?: never;
         patch?: never;
@@ -152,6 +204,10 @@ export interface components {
             /** Format: int32 */
             statusCode: number;
         };
+        ChangePasswordDto: {
+            currentPassword: string;
+            newPassword: string;
+        };
         CreateUserDto: {
             name: string;
             password: string;
@@ -170,7 +226,7 @@ export interface components {
             username: string;
         };
         /** @enum {string} */
-        ErrorCode: "AUTH_REQUIRED" | "TOKEN_INVALID" | "REFRESH_TOKEN_INVALID" | "INVALID_CREDENTIALS" | "FORBIDDEN" | "USER_NOT_FOUND" | "USERNAME_TAKEN" | "ADMIN_PROTECTED" | "VALIDATION_FAILED" | "BAD_REQUEST" | "NOT_FOUND" | "INTERNAL_ERROR";
+        ErrorCode: "AUTH_REQUIRED" | "TOKEN_INVALID" | "REFRESH_TOKEN_INVALID" | "INVALID_CREDENTIALS" | "CURRENT_PASSWORD_INVALID" | "FORBIDDEN" | "USER_NOT_FOUND" | "USERNAME_TAKEN" | "ADMIN_PROTECTED" | "VALIDATION_FAILED" | "BAD_REQUEST" | "NOT_FOUND" | "INTERNAL_ERROR";
         HealthDto: {
             /** @example ok */
             status: string;
@@ -183,6 +239,14 @@ export interface components {
         };
         LoginResultDto: {
             user: components["schemas"]["CurrentUserDto"];
+        };
+        LoginSessionDto: {
+            /** Format: date-time */
+            createdAt: string;
+            current: boolean;
+            /** Format: date-time */
+            expiresAt: string;
+            id: string;
         };
         PaginatedUsersDto: {
             items: components["schemas"]["PublicUserDto"][];
@@ -203,6 +267,10 @@ export interface components {
             name: string;
             role: components["schemas"]["UserRole"];
             username: string;
+        };
+        UpdateProfileDto: {
+            /** @description 姓名，去除首尾空白后校验 */
+            name: string;
         };
         UpdateUserDto: {
             name?: string;
@@ -302,6 +370,53 @@ export interface operations {
             };
         };
     };
+    authChangePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordDto"];
+            };
+        };
+        responses: {
+            /** @description 密码更新成功，全部本人会话撤销并清除双 Cookie */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 密码校验失败（VALIDATION_FAILED）或原密码错误（CURRENT_PASSWORD_INVALID） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     authProfile: {
         parameters: {
             query?: never;
@@ -317,6 +432,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurrentUserDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    authUpdateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProfileDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentUserDto"];
+                };
+            };
+            /** @description 姓名校验失败（VALIDATION_FAILED） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
             401: {
@@ -353,6 +516,74 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LoginResultDto"];
                 };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    authSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginSessionDto"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    authRevokeOtherSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {

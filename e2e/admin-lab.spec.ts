@@ -41,6 +41,13 @@ test.describe('Admin Lab E2E', () => {
     // 仪表盘 KPI 卡片加载完成（e2e 库初始 3 个种子用户）
     const totalCard = page.locator('.ant-card').filter({ hasText: '用户总数' });
     await expect(totalCard.locator('.ant-statistic-content')).toContainText('3');
+    const roadmapItems = page.locator('.roadmap-item');
+    await expect(roadmapItems).toHaveCount(4);
+    await expect(roadmapItems.nth(1)).toContainText('02');
+    await expect(roadmapItems.nth(1)).toContainText('个人中心');
+    await expect(roadmapItems.nth(2)).toContainText('03');
+    await expect(roadmapItems.nth(2)).toContainText('操作审计');
+    await expect(roadmapItems.nth(3)).toContainText('暂缓');
 
     // 通过顶部导航进入用户管理
     await page.getByRole('link', { name: /用户管理/ }).click();
@@ -87,6 +94,75 @@ test.describe('Admin Lab E2E', () => {
     await expect(page.getByRole('button', { name: '新增用户' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /编\s*辑/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /删\s*除/ })).toHaveCount(0);
+  });
+
+  test('个人中心可修改本人资料与密码，错误原密码不退出，成功后需重新登录', async ({ page, context, request }) => {
+    const api = 'http://localhost:3101';
+    expect((await request.post(`${api}/auth/login`, { data: { username: 'admin', password: 'admin123' } })).status()).toBe(200);
+    const created = await request.post(`${api}/users`, {
+      data: { username: 'e2e_profile_user', name: '个人中心测试', password: 'profile123', role: 'viewer' },
+    });
+    expect(created.status()).toBe(201);
+    const user = await created.json();
+    try {
+      await login(page, 'e2e_profile_user', 'profile123');
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await page.getByRole('link', { name: /个人中心/ }).click();
+      await expect(page).toHaveURL(/\/profile$/);
+      await expect(page.getByRole('heading', { name: '个人中心' })).toBeVisible();
+      await expect(page.getByLabel('姓名', { exact: true })).toHaveValue('个人中心测试');
+      await page.getByLabel('姓名', { exact: true }).fill('个人中心改名');
+      await page.getByRole('button', { name: '保存资料' }).click();
+      await expect(page.getByText('资料已更新')).toBeVisible();
+      await expect(page.locator('.user-name')).toHaveText('个人中心改名');
+      await expect(page.getByText('当前会话', { exact: true })).toBeVisible();
+      await page.getByLabel('原密码', { exact: true }).fill('wrong123');
+      await page.getByLabel('新密码', { exact: true }).fill('changed123');
+      await page.getByLabel('确认新密码', { exact: true }).fill('changed123');
+      await page.getByRole('button', { name: '修改密码并重新登录' }).click();
+      await expect(page.getByText('原密码不正确')).toBeVisible();
+      await expect(page).toHaveURL(/\/profile$/);
+      await page.getByLabel('原密码', { exact: true }).fill('profile123');
+      await page.getByRole('button', { name: '修改密码并重新登录' }).click();
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByRole('button', { name: /登\s*录/ })).toBeVisible();
+      expect((await context.cookies()).filter((cookie) => cookie.name === AUTH_COOKIE_NAME || cookie.name === REFRESH_COOKIE_NAME)).toHaveLength(0);
+      await login(page, 'e2e_profile_user', 'profile123');
+      await expect(page.getByText('用户名或密码错误')).toBeVisible();
+      await login(page, 'e2e_profile_user', 'changed123');
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await page.goto('/profile');
+      await expect(page.getByLabel('姓名', { exact: true })).toHaveValue('个人中心改名');
+    } finally {
+      expect((await request.delete(`${api}/users/${user.id}`)).status()).toBe(204);
+    }
+  });
+
+  test('个人中心退出其他会话保留当前登录，并让另一浏览器回到登录页', async ({ page, browser }) => {
+    const otherContext = await browser.newContext();
+    const otherPage = await otherContext.newPage();
+    try {
+      await login(page, 'editor', 'demo123');
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await login(otherPage, 'editor', 'demo123');
+      await expect(otherPage).toHaveURL(/\/dashboard$/);
+      await page.goto('/profile');
+      await expect(page.getByText('当前会话', { exact: true })).toBeVisible();
+      const revokeButton = page.getByRole('main').getByRole('button', { name: /退出其他会话/ });
+      await expect(revokeButton).toBeEnabled();
+      await revokeButton.click();
+      await page.locator('.ant-popover').getByRole('button', { name: '退出其他会话', exact: true }).click();
+      await expect(page.getByText('已退出其他会话')).toBeVisible();
+      await expect(revokeButton).toBeDisabled();
+      await page.reload();
+      await expect(page).toHaveURL(/\/profile$/);
+      await expect(page.getByText('当前会话', { exact: true })).toBeVisible();
+      await otherPage.goto('/profile');
+      await expect(otherPage).toHaveURL(/\/login$/);
+      await expect(otherPage.getByRole('button', { name: /登\s*录/ })).toBeVisible();
+    } finally {
+      await otherContext.close();
+    }
   });
 
   test('access Cookie 缺失时通过 refresh Cookie 恢复会话并轮换令牌', async ({ page, context }) => {

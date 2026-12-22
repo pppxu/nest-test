@@ -1,6 +1,8 @@
 import { ExecutionContext, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PermissionsGuard } from '../src/auth/permissions.guard';
+import { JwtAuthGuard, type AuthenticatedRequest } from '../src/auth/jwt-auth.guard';
+import * as bcrypt from 'bcryptjs';
 import { PERMISSIONS_KEY } from '../src/auth/permissions.decorator';
 import { UsersController } from '../src/users/users.controller';
 import { UsersService } from '../src/users/users.service';
@@ -435,6 +437,296 @@ describe('Admin Lab API (e2e)', () => {
       expect(await prisma.refreshToken.findUnique({ where: { hash: hashCookie(pair[REFRESH_COOKIE_NAME]) } })).toBeNull();
       expect((await profile(pair[AUTH_COOKIE_NAME]).expect(401)).body.code).toBe('TOKEN_INVALID');
       expect((await refresh(pair[REFRESH_COOKIE_NAME]).expect(401)).body.code).toBe('REFRESH_TOKEN_INVALID');
+    });
+  });
+
+  describe('个人中心', () => {
+    function updateProfile(cookie: string, body: object) {
+      return request(app.getHttpServer()).patch('/auth/profile').set('Cookie', cookie).send(body);
+    }
+
+    function changePassword(cookie: string, body: object) {
+      return request(app.getHttpServer()).post('/auth/password').set('Cookie', cookie).send(body);
+    }
+
+    function sessions(cookie: string) {
+      return request(app.getHttpServer()).get('/auth/sessions').set('Cookie', cookie);
+    }
+
+    function revokeOthers(cookie: string) {
+      return request(app.getHttpServer()).delete('/auth/sessions/others').set('Cookie', cookie);
+    }
+
+    async function sessionId(pair: Record<string, string>): Promise<string> {
+      const payload = await app.get(JwtService).verifyAsync<JwtPayload>(pair[AUTH_COOKIE_NAME].split('=')[1]);
+      return payload.sessionId;
+    }
+
+    it.each(USER_ROLES)('%s 只能更新本人姓名，trim 且忽略请求 id/role/username，响应含实时权限', async (role) => {
+      const user = await createTestUser(`test_profile_${role}`, role);
+      const other = await createTestUser('test_profile_other');
+      const beforeOthers = await prisma.user.findMany({ where: { id: { not: user.id } }, orderBy: { id: 'asc' } });
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const res = await updateProfile(pair[AUTH_COOKIE_NAME], {
+        name: '  新姓名\t', id: other.id, role: role === 'admin' ? 'viewer' : 'admin', username: other.username,
+      }).expect(200);
+      expect(res.body).toEqual({
+        id: user.id, username: user.username, name: '新姓名', role,
+        createdAt: expect.any(String), permissions: [...ROLE_PERMISSIONS[role]],
+      });
+      expect(await prisma.user.findMany({ where: { id: { not: user.id } }, orderBy: { id: 'asc' } })).toEqual(beforeOthers);
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ name: '新姓名', role, username: user.username });
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+    });
+
+    it.each([undefined, '', ' \t\n ', null, 42, '名'.repeat(31)])('拒绝无效姓名 %p，不写入数据库', async (name) => {
+      const before = await prisma.user.findMany({ orderBy: { id: 'asc' } });
+      const res = await updateProfile(adminCookie, { name }).expect(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(await prisma.user.findMany({ orderBy: { id: 'asc' } })).toEqual(before);
+    });
+
+    it('姓名长度 1 和 trim 后 30 有效；更新响应不沿用旧角色', async () => {
+      const user = await createTestUser('test_profile_boundaries', 'admin');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      await prisma.user.update({ where: { id: user.id }, data: { role: 'viewer' } });
+      expect((await updateProfile(pair[AUTH_COOKIE_NAME], { name: '名' }).expect(200)).body)
+        .toMatchObject({ name: '名', role: 'viewer', permissions: [...ROLE_PERMISSIONS.viewer] });
+      expect((await updateProfile(pair[AUTH_COOKIE_NAME], { name: ` ${'名'.repeat(30)} ` }).expect(200)).body.name).toHaveLength(30);
+    });
+
+    it('错误原密码返回 400，不清 Cookie、不撤销会话，旧密码仍可登录', async () => {
+      const user = await createTestUser('test_self_password_wrong');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const before = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      const res = await changePassword(pair[AUTH_COOKIE_NAME], { currentPassword: 'wrong', newPassword: 'new123' }).expect(400);
+      expect(res.body.code).toBe('CURRENT_PASSWORD_INVALID');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).passwordHash).toBe(before.passwordHash);
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(pair[REFRESH_COOKIE_NAME]).expect(200);
+      await login(user.username, 'test123').expect(200);
+    });
+
+    it.each(USER_ROLES)('%s 合法改密清双 Cookie、撤销全部本人会话，不影响他人', async (role) => {
+      const user = await createTestUser(`test_self_password_${role}`, role);
+      const other = await createTestUser('test_self_password_other');
+      const otherPair = cookies(await login(other.username, 'test123').expect(200));
+      const otherBefore = await prisma.authSession.findMany({ where: { userId: { not: user.id } }, orderBy: { id: 'asc' } });
+      const pairs = [cookies(await login(user.username, 'test123').expect(200)), cookies(await login(user.username, 'test123').expect(200))];
+      const res = await changePassword(pairs[0][AUTH_COOKIE_NAME], {
+        currentPassword: 'test123', newPassword: 'new123', id: other.id, role: 'admin', username: other.username,
+      }).expect(204);
+      expect(res.text).toBe('');
+      const cleared = res.headers['set-cookie'] as unknown as string[];
+      expect(cleared).toHaveLength(2);
+      expect(cleared.map((header) => header.split('=')[0]).sort()).toEqual([AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME].sort());
+      for (const header of cleared) expect(header).toContain('Expires=Thu, 01 Jan 1970');
+      for (const pair of pairs) {
+        expect((await profile(pair[AUTH_COOKIE_NAME]).expect(401)).body.code).toBe('TOKEN_INVALID');
+        expect((await refresh(pair[REFRESH_COOKIE_NAME]).expect(401)).body.code).toBe('REFRESH_TOKEN_INVALID');
+      }
+      expect(await prisma.authSession.count({ where: { userId: user.id, revokedAt: null } })).toBe(0);
+      expect(await prisma.authSession.findMany({ where: { userId: { not: user.id } }, orderBy: { id: 'asc' } })).toEqual(otherBefore);
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role).toBe(role);
+      await login(user.username, 'test123').expect(401);
+      await login(user.username, 'new123').expect(200);
+      await profile(otherPair[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(otherPair[REFRESH_COOKIE_NAME]).expect(200);
+      await login(other.username, 'test123').expect(200);
+    });
+
+    it.each([
+      {}, { currentPassword: null, newPassword: 'new123' }, { currentPassword: '', newPassword: 'new123' },
+      { currentPassword: 42, newPassword: 'new123' }, { currentPassword: 'test123' },
+      { currentPassword: 'test123', newPassword: null }, { currentPassword: 'test123', newPassword: '' },
+      { currentPassword: 'test123', newPassword: '12345' }, { currentPassword: 'test123', newPassword: 123456 },
+    ])('拒绝无效密码输入 %p，不清 Cookie', async (body) => {
+      const res = await changePassword(adminCookie, body).expect(400);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      await profile(adminCookie).expect(200);
+    });
+
+    it('改密撤销数据库异常时事务回滚，原密码、全部会话和 Cookie 保留', async () => {
+      const user = await createTestUser('test_self_password_rollback');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      await login(user.username, 'test123').expect(200);
+      const before = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      const beforeSessions = await prisma.authSession.findMany({ where: { userId: user.id }, orderBy: { id: 'asc' } });
+      expect(app.get(ConfigService).get('DATABASE_URL')).toBe('file:./dev.test.db');
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER test_self_revoke_failure BEFORE UPDATE OF revokedAt ON AuthSession
+        WHEN NEW.userId = ${user.id} BEGIN SELECT RAISE(ABORT, 'test self revoke failure'); END`);
+      try {
+        const res = await changePassword(pair[AUTH_COOKIE_NAME], { currentPassword: 'test123', newPassword: 'new123' }).expect(500);
+        expect(res.headers['set-cookie']).toBeUndefined();
+      } finally {
+        await prisma.$executeRawUnsafe('DROP TRIGGER test_self_revoke_failure');
+      }
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).passwordHash).toBe(before.passwordHash);
+      expect(await prisma.authSession.findMany({ where: { userId: user.id }, orderBy: { id: 'asc' } })).toEqual(beforeSessions);
+      await login(user.username, 'test123').expect(200);
+      await login(user.username, 'new123').expect(401);
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(pair[REFRESH_COOKIE_NAME]).expect(200);
+    });
+
+    it.each(['hash', 'revoked', 'expired'] as const)('改密读后 %s 竞争必须条件写失败，不覆盖新 hash 或撤销其他会话', async (reason) => {
+      const user = await createTestUser('test_self_password_race');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const independent = cookies(await login(user.username, 'test123').expect(200));
+      const id = await sessionId(pair);
+      const replacementHash = bcrypt.hashSync('competing123', 10);
+      const users = app.get(UsersService);
+      const findUser = users.findById.bind(users);
+      const snapshot = jest.spyOn(users, 'findById').mockImplementationOnce(async (userId) => {
+        const row = await findUser(userId);
+        if (reason === 'hash') await prisma.user.update({ where: { id: userId }, data: { passwordHash: replacementHash } });
+        else await prisma.authSession.update({ where: { id }, data: reason === 'revoked' ? { revokedAt: new Date() } : { expiresAt: new Date(0) } });
+        return row;
+      });
+      try {
+        const res = await changePassword(pair[AUTH_COOKIE_NAME], { currentPassword: 'test123', newPassword: 'new123' })
+          .expect(reason === 'hash' ? 400 : 401);
+        expect(res.body.code).toBe(reason === 'hash' ? 'CURRENT_PASSWORD_INVALID' : 'TOKEN_INVALID');
+        expect(res.headers['set-cookie']).toBeUndefined();
+        expect(snapshot).toHaveBeenCalledWith(user.id);
+      } finally {
+        snapshot.mockRestore();
+      }
+      if (reason === 'hash') expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).passwordHash).toBe(replacementHash);
+      else await login(user.username, 'test123').expect(200);
+      await login(user.username, 'new123').expect(401);
+      await profile(independent[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(independent[REFRESH_COOKIE_NAME]).expect(200);
+    });
+
+    it.each(USER_ROLES)('%s 会话列表仅本人 active，排序稳定、标记当前且无敏感字段', async (role) => {
+      const user = await createTestUser(`test_sessions_${role}`, role);
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const currentId = await sessionId(pair);
+      const second = cookies(await login(user.username, 'test123').expect(200));
+      const secondId = await sessionId(second);
+      const future = new Date(Date.now() + 60_000);
+      const equalCreatedAt = new Date('2020-01-01T00:00:00.000Z');
+      await prisma.authSession.updateMany({ where: { userId: user.id }, data: { createdAt: equalCreatedAt } });
+      const newer = await prisma.authSession.create({ data: { userId: user.id, createdAt: new Date('2021-01-01T00:00:00.000Z'), expiresAt: future } });
+      await prisma.authSession.create({ data: { userId: user.id, expiresAt: new Date(0) } });
+      await prisma.authSession.create({ data: { userId: user.id, expiresAt: future, revokedAt: new Date() } });
+      const res = await sessions(pair[AUTH_COOKIE_NAME]).expect(200);
+      expect(res.body.map((row: { id: string }) => row.id)).toEqual([newer.id, ...[currentId, secondId].sort()]);
+      expect(res.body.filter((row: { current: boolean }) => row.current)).toEqual([expect.objectContaining({ id: currentId })]);
+      for (const row of res.body) {
+        expect(Object.keys(row).sort()).toEqual(['createdAt', 'current', 'expiresAt', 'id']);
+        expect(typeof row.id).toBe('string');
+        expect(typeof row.current).toBe('boolean');
+        expect(new Date(row.createdAt).toISOString()).toBe(row.createdAt);
+        expect(new Date(row.expiresAt).toISOString()).toBe(row.expiresAt);
+      }
+      expect(JSON.stringify(res.body)).not.toMatch(/userId|refresh|token|hash|password/i);
+    });
+
+    it.each(USER_ROLES)('%s 撤销本人其他会话，当前和他人不变、幂等且旧 access/refresh 均失效', async (role) => {
+      const user = await createTestUser(`test_revoke_others_${role}`, role);
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const otherPair = cookies(await login(user.username, 'test123').expect(200));
+      const currentId = await sessionId(pair);
+      const beforeCurrent = await prisma.authSession.findUniqueOrThrow({ where: { id: currentId } });
+      const beforeOthers = await prisma.authSession.findMany({ where: { userId: { not: user.id } }, orderBy: { id: 'asc' } });
+      const res = await revokeOthers(pair[AUTH_COOKIE_NAME]).expect(204);
+      expect(res.text).toBe('');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect((await profile(otherPair[AUTH_COOKIE_NAME]).expect(401)).body.code).toBe('TOKEN_INVALID');
+      expect((await refresh(otherPair[REFRESH_COOKIE_NAME]).expect(401)).body.code).toBe('REFRESH_TOKEN_INVALID');
+      await revokeOthers(pair[AUTH_COOKIE_NAME]).expect(204);
+      expect(await prisma.authSession.findUniqueOrThrow({ where: { id: currentId } })).toEqual(beforeCurrent);
+      expect(await prisma.authSession.findMany({ where: { userId: { not: user.id } }, orderBy: { id: 'asc' } })).toEqual(beforeOthers);
+      expect((await sessions(pair[AUTH_COOKIE_NAME]).expect(200)).body).toEqual([expect.objectContaining({ id: currentId, current: true })]);
+      await profile(pair[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(pair[REFRESH_COOKIE_NAME]).expect(200);
+      await profile(adminCookie).expect(200);
+    });
+
+    it.each(['expired', 'revoked'] as const)('guard 通过后当前会话 %s，不能继续撤销其他会话', async (reason) => {
+      const user = await createTestUser('test_revoke_current_race');
+      const pair = cookies(await login(user.username, 'test123').expect(200));
+      const independent = cookies(await login(user.username, 'test123').expect(200));
+      const beforeOthers = await prisma.authSession.findMany({ where: { id: { not: await sessionId(pair) } }, orderBy: { id: 'asc' } });
+      const original = JwtAuthGuard.prototype.canActivate;
+      const guarded = jest.spyOn(JwtAuthGuard.prototype, 'canActivate').mockImplementationOnce(async function (this: JwtAuthGuard, context) {
+        const allowed = await original.call(this, context);
+        const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
+        await prisma.authSession.update({ where: { id: req.user.sessionId }, data: reason === 'expired' ? { expiresAt: new Date(0) } : { revokedAt: new Date() } });
+        return allowed;
+      });
+      try {
+        const res = await revokeOthers(pair[AUTH_COOKIE_NAME]).expect(401);
+        expect(res.body.code).toBe('TOKEN_INVALID');
+        expect(res.headers['set-cookie']).toBeUndefined();
+        expect(guarded).toHaveBeenCalledTimes(1);
+      } finally {
+        guarded.mockRestore();
+      }
+      expect(await prisma.authSession.findMany({ where: { id: { not: await sessionId(pair) } }, orderBy: { id: 'asc' } })).toEqual(beforeOthers);
+      await profile(independent[AUTH_COOKIE_NAME]).expect(200);
+      await refresh(independent[REFRESH_COOKIE_NAME]).expect(200);
+    });
+
+    it.each([
+      ['patch', '/auth/profile', { name: '姓名' }],
+      ['post', '/auth/password', { currentPassword: 'test123', newPassword: 'new123' }],
+      ['get', '/auth/sessions', {}], ['delete', '/auth/sessions/others', {}],
+    ] as const)('无凭据 %s %s 返回 401', async (method, path, body) => {
+      const res = await request(app.getHttpServer())[method](path).send(body).expect(401);
+      expect(res.body.code).toBe('AUTH_REQUIRED');
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
+    it.each([
+      ['patch', '/auth/profile', { name: '姓名' }],
+      ['post', '/auth/password', { currentPassword: 'admin123', newPassword: 'new123' }],
+      ['delete', '/auth/sessions/others', {}],
+    ] as const)('全局 Origin guard 阻止 %s %s 且不清 Cookie', async (method, path, body) => {
+      const res = await request(app.getHttpServer())[method](path).set('Cookie', adminCookie)
+        .set('Origin', 'https://evil.example').send(body).expect(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      await profile(adminCookie).expect(200);
+    });
+
+    it('Swagger 描述个人中心 operationId、输入、公开数组、400/401 和空 204', async () => {
+      const res = await request(app.getHttpServer()).get('/docs-json').expect(200);
+      const document = res.body;
+      for (const [path, method, operationId, status] of [
+        ['/auth/profile', 'patch', 'authUpdateProfile', '200'],
+        ['/auth/password', 'post', 'authChangePassword', '204'],
+        ['/auth/sessions', 'get', 'authSessions', '200'],
+        ['/auth/sessions/others', 'delete', 'authRevokeOtherSessions', '204'],
+      ]) {
+        const operation = document.paths[path][method];
+        expect(operation.operationId).toBe(operationId);
+        expect(operation.responses['401']).toBeDefined();
+        expect(operation.responses[status]).toBeDefined();
+        expect(operation.security).toEqual(expect.arrayContaining([{ accessToken: [] }, { bearerAuth: [] }]));
+        if (status === '204') expect(operation.responses[status].content).toBeUndefined();
+      }
+      for (const [path, method, schema] of [
+        ['/auth/profile', 'patch', 'UpdateProfileDto'], ['/auth/password', 'post', 'ChangePasswordDto'],
+      ]) {
+        expect(document.paths[path][method].responses['400']).toBeDefined();
+        expect(document.paths[path][method].requestBody.content['application/json'].schema.$ref).toBe(`#/components/schemas/${schema}`);
+      }
+      expect(document.paths['/auth/profile'].patch.responses['200'].content['application/json'].schema.$ref).toBe('#/components/schemas/CurrentUserDto');
+      expect(document.paths['/auth/sessions'].get.responses['200'].content['application/json'].schema).toEqual({ type: 'array', items: { $ref: '#/components/schemas/LoginSessionDto' } });
+      expect(Object.keys(document.components.schemas.LoginSessionDto.properties).sort()).toEqual(['createdAt', 'current', 'expiresAt', 'id']);
+      expect(document.components.schemas.LoginSessionDto.properties.createdAt.format).toBe('date-time');
+      expect(document.components.schemas.LoginSessionDto.properties.expiresAt.format).toBe('date-time');
+      expect(document.components.schemas.UpdateProfileDto).toMatchObject({ required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 30 } } });
+      expect(Object.keys(document.components.schemas.UpdateProfileDto.properties)).toEqual(['name']);
+      expect(document.components.schemas.ChangePasswordDto.required.sort()).toEqual(['currentPassword', 'newPassword']);
+      expect(document.components.schemas.ChangePasswordDto.properties.currentPassword).toMatchObject({ type: 'string', minLength: 1, writeOnly: true });
+      expect(document.components.schemas.ChangePasswordDto.properties.newPassword).toMatchObject({ type: 'string', minLength: 6, writeOnly: true });
     });
   });
 

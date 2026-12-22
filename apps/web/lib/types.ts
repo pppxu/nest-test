@@ -8,6 +8,7 @@ export type LoginResult = operations['authLogin']['responses'][200]['content']['
 export type PaginatedUsers = operations['usersList']['responses'][200]['content']['application/json'];
 export type UserStats = operations['usersStats']['responses'][200]['content']['application/json'];
 export type Health = operations['healthCheck']['responses'][200]['content']['application/json'];
+export type LoginSession = components['schemas']['LoginSessionDto'];
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: '管理员',

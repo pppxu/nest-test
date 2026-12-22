@@ -12,6 +12,9 @@ import { AUTH_SESSION_MAX_AGE_MS, REFRESH_COOKIE_NAME } from './auth.constants';
 import { hashRefreshToken, newRefreshToken, readAccessToken, readCookie } from './auth.tokens';
 import { isJwtPayload, type JwtPayload } from './jwt-payload';
 import { LoginDto } from './login.dto';
+import { UpdateProfileDto } from './update-profile.dto';
+import { ChangePasswordDto } from './change-password.dto';
+import type { LoginSessionDto } from '../contracts/api.dto';
 
 export interface CurrentUser extends PublicUser {
   permissions: Permission[];
@@ -140,6 +143,77 @@ export class AuthService {
       throw new ApiException(ERROR_CODES.TOKEN_INVALID, '登录已过期，请重新登录', HttpStatus.UNAUTHORIZED);
     }
     return this.toCurrent(user);
+  }
+
+  async updateProfile(userId: number, dto: UpdateProfileDto): Promise<CurrentUser> {
+    return this.prisma.$transaction(async (tx) => {
+      // 明确挑选唯一可修改字段，不把请求的 id、角色或用户名交给数据库。
+      const updated = await tx.user.updateMany({ where: { id: userId }, data: { name: dto.name } });
+      if (updated.count !== 1) throw this.invalidToken();
+      return this.toCurrent(await tx.user.findUniqueOrThrow({ where: { id: userId } }));
+    });
+  }
+
+  async changePassword(userId: number, sessionId: string, dto: ChangePasswordDto): Promise<void> {
+    const user = await this.usersService.findById(userId);
+    if (!user) throw this.invalidToken();
+    if (!bcrypt.compareSync(dto.currentPassword, user.passwordHash)) throw this.invalidCurrentPassword();
+    const passwordHash = bcrypt.hashSync(dto.newPassword, 10);
+    await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      // 首条语句条件写取得锁：旧 hash 与当前会话必须同时有效，不能凭旧校验覆盖并发改密。
+      const updated = await tx.user.updateMany({
+        where: {
+          id: userId,
+          passwordHash: user.passwordHash,
+          sessions: { some: { id: sessionId, revokedAt: null, expiresAt: { gt: now } } },
+        },
+        data: { passwordHash },
+      });
+      if (updated.count !== 1) {
+        const active = await tx.authSession.findFirst({
+          where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: new Date() } },
+          select: { id: true },
+        });
+        if (!active) throw this.invalidToken();
+        throw this.invalidCurrentPassword();
+      }
+      // 包括当前会话；任何异常都必须回滚密码和已执行的撤销，控制器仅在提交后清 Cookie。
+      await tx.authSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+    });
+  }
+
+  async getSessions(userId: number, sessionId: string): Promise<LoginSessionDto[]> {
+    const sessions = await this.prisma.authSession.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      select: { id: true, createdAt: true, expiresAt: true },
+    });
+    return sessions.map((session) => ({ ...session, current: session.id === sessionId }));
+  }
+
+  async revokeOtherSessions(userId: number, sessionId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      // 无实际字段变化的条件写确认当前会话并先取得锁，失效会话不能继续撤销其他会话。
+      const confirmed = await tx.authSession.updateMany({
+        where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } },
+        data: { revokedAt: null },
+      });
+      if (confirmed.count !== 1) throw this.invalidToken();
+      await tx.authSession.updateMany({
+        where: { userId, id: { not: sessionId }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    });
+  }
+
+  private invalidCurrentPassword(): ApiException {
+    return new ApiException(ERROR_CODES.CURRENT_PASSWORD_INVALID, '原密码不正确', HttpStatus.BAD_REQUEST);
+  }
+
+  private invalidToken(): ApiException {
+    return new ApiException(ERROR_CODES.TOKEN_INVALID, '登录已过期，请重新登录', HttpStatus.UNAUTHORIZED);
   }
 
   private toCurrent(user: UserRow): CurrentUser {

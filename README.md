@@ -8,6 +8,7 @@
 - 权限控制：`PermissionsGuard` + 接口权限点，新增/编辑/删除与修改角色分别授权；admin 全部权限，editor/viewer 保持只读，前端按 profile 返回的权限隐藏入口
 - 后台布局（Ant Design v6）：侧边栏、顶栏、用户信息、退出
 - 仪表盘：用户统计 + API 健康检查
+- 个人中心：修改本人姓名、原密码验证后改密、查看有效登录会话与退出其他会话
 - 用户管理：分页、搜索（用户名/姓名）、角色筛选、新增、编辑（姓名/角色/密码）、删除（SQLite + Prisma 持久化，数据文件 `apps/api/dev.db`）
 - 服务端数据用 `@tanstack/react-query` 统一管理：30 秒 `staleTime`、翻页保留上一页数据、写操作后 invalidate 列表/统计/profile；401 自动刷新一次，刷新失效才清理 Cookie 并跳登录
 - 表单校验：前端 React Hook Form + Zod（antd 输入组件用 `Controller` 接入），后端 class-validator DTO
@@ -95,6 +96,10 @@ pnpm dev:api
 | POST | `/auth/refresh` | refresh Cookie | 消费旧 refresh token、签发新 token 与 access Cookie，返回 `{ user }`（200） |
 | POST | `/auth/logout` | 可选 | 撤销当前会话、清除两个 Cookie（204），重复调用幂等 |
 | GET | `/auth/profile` | 是 | 当前登录用户及实时角色、权限点 |
+| PATCH | `/auth/profile` | 是（所有角色） | 修改本人的姓名，不能修改用户名或角色 |
+| POST | `/auth/password` | 是（所有角色） | 验证原密码后修改本人的密码，撤销全部本人会话、清 Cookie（204） |
+| GET | `/auth/sessions` | 是（所有角色） | 本人未过期、未撤销的登录会话，标记当前会话 |
+| DELETE | `/auth/sessions/others` | 是（所有角色） | 退出其他本人会话，保留当前会话（204，可重复调用） |
 | GET | `/users?page=1&pageSize=10&search=&role=` | 是 | 用户分页列表，返回 `{ items, total, page, pageSize }`；`search` 匹配用户名/姓名，`role` 为 `admin/editor/viewer` |
 | GET | `/users/stats` | 是 | 用户统计，返回 `{ total, admin, editor, viewer }`（仪表盘用，一次 groupBy） |
 | POST | `/users` | `users:create` | 新增用户；创建非 viewer 角色额外需要 `users:role:update` |
@@ -112,6 +117,14 @@ access 失效时 `apiFetch` 调 `/auth/refresh`，成功后重试原请求一次
 - 登出撤销当前会话；修改密码撤销该用户全部会话；删除用户级联删除会话。角色修改后，下一次请求按数据库中的新角色授权，不信任 JWT 中的旧角色。
 - 权限点：`users:read`、`users:stats`、`users:create`、`users:update`、`users:delete`、`users:role:update`。admin 全部，editor/viewer 只有前两项；不新增权限管理页面。
 - 浏览器非安全方法的 Origin 必须是配置的前端或 API 自身地址，防止跨来源刷新、登出与写操作；无 Origin 的 curl/Supertest 调试不受影响。
+
+### 个人中心
+
+通过导航进入 `/profile`。所有登录角色均可修改本人姓名（去首尾空白，1～30 个字符），不能在此修改用户名或角色；保存后同步更新顶部用户信息与用户列表缓存。
+
+修改密码需填写原密码、新密码（至少 6 个字符）并在前端确认一致。原密码错误返回 `CURRENT_PASSWORD_INVALID`（400），保留当前登录和输入；前端串行处理改密与刷新，失败不改变登录状态，成功后才取消旧请求，防止晚到的 Cookie 覆盖。成功后密码更新与全部本人会话撤销同事务提交，清除两个 Cookie 和前端缓存，返回登录页使用新密码登录。其他用户不受影响。
+
+会话列表只展示本人有效会话的编号、登录时间、到期时间与当前会话标记，不展示 token、哈希、IP 或设备信息。退出其他会话需二次确认，保留当前登录；只有当前会话时按钮禁用。接口从已验证的 `request.user` 读取用户与当前会话，不接受用户传入 id 来操作他人会话。
 
 ### OpenAPI 契约
 
@@ -132,6 +145,7 @@ API 启动后提供 `/docs`（Swagger UI）和 `/docs-json`（JSON）。后端 D
 | --- | --- | --- |
 | `VALIDATION_FAILED` | 400 | 入参校验失败，`message` 为多条提示用「；」拼接 |
 | `INVALID_CREDENTIALS` | 401 | 用户名或密码错误 |
+| `CURRENT_PASSWORD_INVALID` | 400 | 修改本人密码时原密码不正确，不会清除登录 Cookie |
 | `AUTH_REQUIRED` | 401 | 未登录（缺 Cookie / Bearer Token） |
 | `TOKEN_INVALID` | 401 | Access token 无效、已过期或会话已撤销 |
 | `REFRESH_TOKEN_INVALID` | 401 | Refresh token 无效、过期、已使用或会话已撤销 |
@@ -165,23 +179,25 @@ API 启动后提供 `/docs`（Swagger UI）和 `/docs-json`（JSON）。后端 D
 
 ## 测试
 
-- 后端 `apps/api/test/app.e2e-spec.ts`（66 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计等）。
+- 后端 `apps/api/test/app.e2e-spec.ts`（109 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计等）。
   - `test/global-setup.js` 每次先用 Prisma 迁移 + seed 重建独立测试库 `apps/api/dev.test.db`；`test/setup-env.js` 在任何模块加载前把 `DATABASE_URL` 指向它，`@nestjs/config` 不会覆盖已存在的环境变量，因此不会碰 `dev.db`。
+  - 个人中心回归用例：三角色只能改本人资料、姓名边界、原密码校验与改密事务回滚/竞态、只查询本人的有效会话、退出其他会话保留当前、无登录与外部 Origin 拦截。
   - 新增会话/权限/契约用例：轮换、重放撤销、并发刷新、过期/登出/改密/删除失效、实时角色权限、Origin 拦截、OpenAPI 响应、可选字段拒绝 null，以及登录改密竞争与刷新失败回滚。事务回滚测试会刻意触发数据库错误并产生 `unhandled exception` 日志，只要对应测试通过即为预期；不需要修改产品日志来隐藏它。
   - Nest 12 的包是 ESM，Node 24 下需 `NODE_OPTIONS=--experimental-vm-modules` 让 Jest 支持 `require(esm)`，已写进 `apps/api` 的 `test` 脚本。
   - 分页与角色筛选属性测试：`fast-check` 每项执行 100 组输入（含固定边界案例），生成 0～130 个用户、合法页码与 `pageSize`（1～100）及角色组合；校验精确结果、顺序、筛选总数和密码哈希不泄露，覆盖空结果、尾页、超出末页与 100 条上限。每次生成/缩减前重置专用测试用户，种子账号不受影响。已纳入原有 Jest 与 `pnpm verify`，不需要单独的属性测试框架入口。
   - 单独运行属性测试：`pnpm --filter api test --testNamePattern=属性测试 --showSeed`。失败时 fast-check 会输出 seed、path 和缩减后的反例；测试使用 `jest.getSeed()`，可用 `pnpm --filter api test --testNamePattern=属性测试 --seed=<失败日志中的seed> --showSeed` 重放相同输入序列。
-- 前端 `apps/web/**/*.test.{ts,tsx}`（29 条）：Vitest + jsdom + Testing Library。
+- 前端 `apps/web/**/*.test.{ts,tsx}`（45 条）：Vitest + jsdom + Testing Library。
   - `lib/api.test.ts`：Cookie/no-store、204、ApiError、自动刷新与单飞、迟到 401、失败停止、403/鉴权动作不刷新和刷新网络错误
   - `proxy.test.ts`：无 Cookie 跳登录，仅 access 或 refresh Cookie 时允许 API 完成最终校验
   - `lib/queries.test.ts`：`usersQueryPath` 分页/搜索/角色参数拼接与编码
   - `lib/schemas.test.ts`：Zod 表单规则与中文提示
   - `app/login/page.test.tsx`：空提交显示校验提示、提交成功带 Cookie 调登录并跳转
+  - `app/(admin)/profile/page.test.tsx`：本人资料、字段校验、错误原密码保留登录、成功改密跳登录、退出其他会话的确认与取消、会话错误刷新入口。jsdom 不执行 CSS 退场动画，用例显式模拟 animation/transition 结束事件，不增加超时或跳过断言。
 - 共享包 `packages/shared` 在 dev/lint/test 前会自动 `tsc` 构建出 `dist`（根脚本与各包 `predev`/`pretest` 已处理）；改完共享类型记得跑 `pnpm --filter @admin-lab/shared build`。
-- 浏览器 E2E `e2e/admin-lab.spec.ts`（6 条）：`@playwright/test`，真 Chromium 走完整链路（浏览器 → Next → API → SQLite）。
+- 浏览器 E2E `e2e/admin-lab.spec.ts`（8 条）：`@playwright/test`，真 Chromium 走完整链路（浏览器 → Next → API → SQLite）。
   - `pnpm e2e` 流程：构建 shared/api/web（前端带 `NEXT_PUBLIC_API_URL=http://localhost:3101`）→ `e2e/prepare-db.mjs` 重建并 seed 独立测试库 `apps/api/dev.e2e.db` → Playwright 按 `playwright.config.ts` 的 `webServer` 自动拉起 API(3101, `node apps/api/dist/main.js`) 和 Web(3100, `next start`) → 跑用例 → 自动关闭。
   - 用 3100/3101 是为了不和本地正在跑的 `pnpm dev`（3000/3001 + `dev.db`）冲突；`dev.e2e.db` 已 gitignore。
-  - 用例：未登录重定向、密码错误提示、admin CRUD、editor 只读、access Cookie 缺失时刷新并轮换、退出清两个 Cookie 后不可再访问。
+  - 用例：未登录重定向、密码错误提示、admin CRUD、editor 只读、个人中心改资料与改密、双浏览器退出其他会话、access Cookie 缺失时刷新并轮换、退出清两个 Cookie 后不可再访问。
   - 首次使用需 `pnpm exec playwright install chromium` 下载浏览器；失败截图/trace 在 `test-results/`（已 gitignore）。
   - 注意：`pnpm e2e` 会以 3101 的 API 地址重新构建 `apps/web/.next`（`next dev` 用 `.next/dev` 不受影响；若之后要默认端口跑 `next start`，先重新 `pnpm build`）；e2e 中的 `nest build` 会清空 `apps/api/dist`，正在跑的 `dev:api` watcher 可能需要重启。
   - 环境标识：`NODE_ENV` 交给 Next 自己管理，不在 shell 全局 export；业务环境用 `APP_ENV`（后端判断 Cookie 是否 Secure）与 `NEXT_PUBLIC_APP_ENV`（仪表盘显示）。Playwright 的 API webServer 显式传 `APP_ENV=development`，保证 http 下 Cookie 不带 Secure。
@@ -211,7 +227,17 @@ pnpm verify --all             # 不依赖改动范围，执行全部检查
 
 ## 学习路线建议
 
-1. 换成 PostgreSQL（用 Docker 跑库，改 Prisma provider 和 DATABASE_URL 后重新生成迁移）
-2. 已完成：refresh token 轮换、会话撤销、接口与角色字段权限点
-3. 已完成：OpenAPI 文档、前端类型生成和契约漂移检查
-4. 接入 CI（GitHub Actions）：push 时自动跑 `pnpm lint`、`pnpm test`、`pnpm e2e`
+已完成的能力：
+
+- 登录鉴权升级：refresh token 轮换、会话撤销、接口与角色字段权限点。
+- 接口契约自动化：OpenAPI 文档、前端类型生成和契约漂移检查。
+- 个人中心：修改本人姓名与密码、查看有效登录会话、退出其他会话。
+
+学习路线（与仪表盘同步，标注已完成与待实现项）：
+
+1. **数据库迁移到 PostgreSQL**：用 Docker 跑库，调整 Prisma provider、连接配置与迁移，练习数据库环境与部署。
+2. **个人中心（已完成）**：修改本人资料、验证原密码后改密并重新登录、查看登录会话并退出其他会话。
+3. **操作审计（下一步建议）**：记录操作者、操作对象、时间与变更字段，管理员分页查询与筛选；练习数据建模、事务一致性和审计权限，不记录密码、令牌或密码哈希。
+4. **持续集成（暂缓）**：后续让 GitHub Actions 调用通用的 `pnpm verify`；先稳定本地验证闭环，不自动添加 CI 或 Git hook。
+
+后续每完成一项，同步更新仪表盘与本节：将完成项保留在能力记录中，提出新的练习建议；是否实现新功能仍由用户选择。

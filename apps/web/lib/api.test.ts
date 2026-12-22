@@ -140,7 +140,7 @@ describe('apiFetch', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['/auth/login', '/auth/logout'])('跨越 %s 后旧写请求的 401 不使用新身份重试', async (action) => {
+  it.each(['/auth/login', '/auth/logout', '/auth/password'])('跨越 %s 后旧写请求的 401 不使用新身份重试', async (action) => {
     let releaseOldRequest!: (response: Response) => void;
     const oldResponse = new Promise<Response>((resolve) => { releaseOldRequest = resolve; });
     fetchMock.mockImplementation((url: string) => {
@@ -182,6 +182,72 @@ describe('apiFetch', () => {
       'http://localhost:3001/auth/refresh',
       'http://localhost:3001/auth/login',
     ]);
+  });
+
+  it('改密返回400时，之前的有效profile响应仍正常返回', async () => {
+    let releaseProfile!: (response: Response) => void;
+    const profileResponse = new Promise<Response>((resolve) => { releaseProfile = resolve; });
+    fetchMock.mockImplementation((url: string) => url.endsWith('/auth/profile')
+      ? profileResponse
+      : Promise.resolve(mockResponse(400, { code: 'CURRENT_PASSWORD_INVALID' })));
+    const profile = apiFetch('/auth/profile');
+    const profileResult = profile.catch((error: unknown) => error);
+    await expect(apiFetch('/auth/password', { method: 'POST', body: '{}' }))
+      .rejects.toMatchObject({ status: 400, code: 'CURRENT_PASSWORD_INVALID' });
+    releaseProfile(mockResponse(200, { username: 'viewer' }));
+    expect(await profileResult).toEqual({ username: 'viewer' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('改密期间的业务401不会发起刷新，成功后旧请求不再重试', async () => {
+    let releasePassword!: (response: Response) => void;
+    let announcePassword!: () => void;
+    const passwordResponse = new Promise<Response>((resolve) => { releasePassword = resolve; });
+    const passwordStarted = new Promise<void>((resolve) => { announcePassword = resolve; });
+    let announceUsers!: () => void;
+    const usersStarted = new Promise<void>((resolve) => { announceUsers = resolve; });
+    fetchMock.mockImplementation((url: string) => {
+      if (url.endsWith('/auth/password')) {
+        announcePassword();
+        return passwordResponse;
+      }
+      if (url.endsWith('/users')) {
+        announceUsers();
+        return Promise.resolve(mockResponse(401, { code: 'TOKEN_INVALID' }));
+      }
+      return Promise.resolve(mockResponse(200, { user: {} }));
+    });
+    const changing = apiFetch('/auth/password', { method: 'POST', body: '{}' });
+    await passwordStarted;
+    const users = apiFetch('/users').catch((error: unknown) => error);
+    await usersStarted;
+    releasePassword(mockResponse(204));
+    await changing;
+    expect(await users).toMatchObject({ message: '登录会话已变化，请重新操作' });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'http://localhost:3001/auth/password', 'http://localhost:3001/users',
+    ]);
+  });
+
+  it('改密等待已有刷新响应落定，再发送会清Cookie的请求', async () => {
+    let releaseRefresh!: (response: Response) => void;
+    let announceRefresh!: () => void;
+    const refreshResponse = new Promise<Response>((resolve) => { releaseRefresh = resolve; });
+    const refreshStarted = new Promise<void>((resolve) => { announceRefresh = resolve; });
+    let userAttempts = 0;
+    fetchMock.mockImplementation((url: string) => {
+      if (url.endsWith('/auth/refresh')) { announceRefresh(); return refreshResponse; }
+      if (url.endsWith('/auth/password')) return Promise.resolve(mockResponse(204));
+      return Promise.resolve(mockResponse(userAttempts++ === 0 ? 401 : 200, { ok: true }));
+    });
+    const users = apiFetch('/users').catch((error: unknown) => error);
+    await refreshStarted;
+    const changing = apiFetch('/auth/password', { method: 'POST', body: '{}' });
+    const passwordStartedEarly = fetchMock.mock.calls.some(([url]) => url.endsWith('/auth/password'));
+    releaseRefresh(mockResponse(200, { user: {} }));
+    await Promise.all([users, changing]);
+    expect(passwordStartedEarly).toBe(false);
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1);
   });
 
   it('403 权限不足不会触发 refresh', async () => {

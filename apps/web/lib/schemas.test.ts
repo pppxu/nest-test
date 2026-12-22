@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createUserSchema, updateUserSchema } from './schemas';
+import { createUserSchema, updateUserSchema, profileSchema, passwordSchema } from './schemas';
 
 describe('createUserSchema', () => {
   it('接受合法输入并去除首尾空格', () => {
@@ -30,6 +30,29 @@ describe('createUserSchema', () => {
       expect(messages).toContain('姓名不能为空');
       expect(messages).toContain('密码至少 6 个字符');
     }
+  });
+});
+
+describe('个人中心表单', () => {
+  it('姓名去除首尾空白，限制为空或超过30个字符', () => {
+    expect(profileSchema.parse({ name: ' 测试姓名 ' })).toEqual({ name: '测试姓名' });
+    expect(profileSchema.safeParse({ name: '   ' }).success).toBe(false);
+    expect(profileSchema.safeParse({ name: '名'.repeat(31) }).success).toBe(false);
+  });
+
+  it('原密码必填、新密码至少6位、确认密码必须一致', () => {
+    const result = passwordSchema.safeParse({ currentPassword: '', newPassword: '123', confirmPassword: '456' });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((issue) => issue.message)).toEqual(
+        expect.arrayContaining(['请输入原密码', '新密码至少 6 个字符', '两次输入的新密码不一致']),
+      );
+    }
+  });
+
+  it('合法密码保持原样，不自动trim密码', () => {
+    const values = { currentPassword: ' old123 ', newPassword: ' new123 ', confirmPassword: ' new123 ' };
+    expect(passwordSchema.parse(values)).toEqual(values);
   });
 });
 

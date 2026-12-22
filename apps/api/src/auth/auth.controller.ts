@@ -1,18 +1,20 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ERROR_CODES } from '@admin-lab/shared';
 import { ApiException } from '../common/api-exception';
 import {
-  ApiBearerAuth, ApiCookieAuth, ApiForbiddenResponse, ApiNoContentResponse,
+  ApiBadRequestResponse, ApiBearerAuth, ApiCookieAuth, ApiForbiddenResponse, ApiNoContentResponse,
   ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { CookieOptions, Request, Response } from 'express';
-import { ApiErrorDto, CurrentUserDto, LoginResultDto } from '../contracts/api.dto';
+import { ApiErrorDto, CurrentUserDto, LoginResultDto, LoginSessionDto } from '../contracts/api.dto';
 import { AUTH_COOKIE_MAX_AGE_MS, AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME } from './auth.constants';
 import { AuthService } from './auth.service';
 import { readCookie } from './auth.tokens';
 import { AuthenticatedRequest, JwtAuthGuard } from './jwt-auth.guard';
 import { LoginDto } from './login.dto';
+import { UpdateProfileDto } from './update-profile.dto';
+import { ChangePasswordDto } from './change-password.dto';
 
 @ApiTags('auth')
 @ApiUnauthorizedResponse({ type: ApiErrorDto })
@@ -72,6 +74,51 @@ export class AuthController {
   @ApiOkResponse({ type: CurrentUserDto })
   profile(@Req() req: AuthenticatedRequest) {
     return this.authService.getProfile(req.user.sub);
+  }
+
+  @Patch('profile')
+  @UseGuards(JwtAuthGuard)
+  @ApiCookieAuth('accessToken')
+  @ApiBearerAuth('bearerAuth')
+  @ApiOperation({ operationId: 'authUpdateProfile', summary: '更新本人姓名并返回实时权限' })
+  @ApiOkResponse({ type: CurrentUserDto })
+  @ApiBadRequestResponse({ type: ApiErrorDto, description: '姓名校验失败（VALIDATION_FAILED）' })
+  updateProfile(@Req() req: AuthenticatedRequest, @Body() dto: UpdateProfileDto) {
+    return this.authService.updateProfile(req.user.sub, dto);
+  }
+
+  @Post('password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(JwtAuthGuard)
+  @ApiCookieAuth('accessToken')
+  @ApiBearerAuth('bearerAuth')
+  @ApiOperation({ operationId: 'authChangePassword', summary: '校验原密码后改密并撤销本人全部会话' })
+  @ApiNoContentResponse({ description: '密码更新成功，全部本人会话撤销并清除双 Cookie' })
+  @ApiBadRequestResponse({ type: ApiErrorDto, description: '密码校验失败（VALIDATION_FAILED）或原密码错误（CURRENT_PASSWORD_INVALID）' })
+  async changePassword(@Req() req: AuthenticatedRequest, @Body() dto: ChangePasswordDto, @Res({ passthrough: true }) res: Response): Promise<void> {
+    await this.authService.changePassword(req.user.sub, req.user.sessionId, dto);
+    this.clearCookies(res);
+  }
+
+  @Get('sessions')
+  @UseGuards(JwtAuthGuard)
+  @ApiCookieAuth('accessToken')
+  @ApiBearerAuth('bearerAuth')
+  @ApiOperation({ operationId: 'authSessions', summary: '查询本人未撤销且未过期的登录会话' })
+  @ApiOkResponse({ type: LoginSessionDto, isArray: true })
+  sessions(@Req() req: AuthenticatedRequest) {
+    return this.authService.getSessions(req.user.sub, req.user.sessionId);
+  }
+
+  @Delete('sessions/others')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(JwtAuthGuard)
+  @ApiCookieAuth('accessToken')
+  @ApiBearerAuth('bearerAuth')
+  @ApiOperation({ operationId: 'authRevokeOtherSessions', summary: '撤销本人其他登录会话并保留当前会话' })
+  @ApiNoContentResponse()
+  revokeOtherSessions(@Req() req: AuthenticatedRequest): Promise<void> {
+    return this.authService.revokeOtherSessions(req.user.sub, req.user.sessionId);
   }
 
   private cookieOptions(): CookieOptions {

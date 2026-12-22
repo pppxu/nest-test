@@ -7,6 +7,7 @@ import {
   LogoutOutlined,
   PicLeftOutlined,
   TeamOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import { Avatar, Button, Tooltip, Typography } from 'antd';
 import Link from 'next/link';
@@ -17,6 +18,7 @@ import type { AdminLayout } from '@/lib/use-layout-preference';
 const NAV_ITEMS = [
   { key: '/dashboard', label: '仪表盘', icon: <DashboardOutlined /> },
   { key: '/users', label: '用户管理', icon: <TeamOutlined /> },
+  { key: '/profile', label: '个人中心', icon: <UserOutlined /> },
 ];
 
 interface AdminShellProps {

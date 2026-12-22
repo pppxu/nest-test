@@ -35,19 +35,19 @@ const PRACTICE_TIPS = [
     desc: '用 Docker 跑 PostgreSQL，把数据库从 SQLite 迁过去',
   },
   {
-    title: '登录鉴权升级',
-    tag: '鉴权',
-    desc: '已完成：refresh token 轮换、会话撤销与接口级权限点',
+    title: '个人中心',
+    tag: '账号',
+    desc: '已完成：修改本人资料与密码，查看登录会话并退出其他会话',
   },
   {
-    title: '接口契约自动化',
-    tag: '工程化',
-    desc: '已完成：OpenAPI 接口文档、前端类型生成与契约漂移检查',
+    title: '操作审计',
+    tag: '业务',
+    desc: '记录谁修改了什么，支持管理员分页查询与筛选，避免记录密码和令牌',
   },
   {
     title: '接入持续集成',
     tag: 'CI',
-    desc: 'GitHub Actions 自动跑 lint、test、e2e',
+    desc: '暂缓：后续用 GitHub Actions 调用 pnpm verify，先稳定本地验证回路',
   },
 ];
 
@@ -263,7 +263,7 @@ export default function DashboardPage() {
 
       <Card
         title={
-          <CardTitle title="练习路线" subtitle="已完成的能力与下一阶段练习" />
+          <CardTitle title="练习路线" subtitle="个人中心已完成，下一阶段建议练习操作审计" />
         }
       >
         <ol className="roadmap">

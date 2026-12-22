@@ -12,6 +12,7 @@ import type {
   CurrentUser,
   UserRole,
   UserStats,
+  LoginSession,
 } from './types';
 
 import type { operations } from './generated/api';
@@ -42,6 +43,7 @@ export const queryKeys = {
   users: (query: UsersQuery) => ['users', query] as const,
   userStats: ['user-stats'] as const,
   health: ['health'] as const,
+  sessions: ['login-sessions'] as const,
 };
 
 export function useProfile() {
@@ -117,6 +119,45 @@ export function useDeleteUser() {
     mutationFn: (id: number) =>
       apiFetch<void>(`/users/${id}`, { method: 'DELETE' }),
     onSuccess: invalidate,
+  });
+}
+
+export type UpdateProfilePayload = NonNullable<operations['authUpdateProfile']['requestBody']>['content']['application/json'];
+export type ChangePasswordPayload = NonNullable<operations['authChangePassword']['requestBody']>['content']['application/json'];
+
+export function useUpdateProfile() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UpdateProfilePayload) => apiFetch<CurrentUser>('/auth/profile', {
+      method: 'PATCH', body: JSON.stringify(payload),
+    }),
+    onSuccess: (user) => {
+      client.setQueryData(queryKeys.profile, user);
+      void client.invalidateQueries({ queryKey: queryKeys.usersRoot });
+    },
+  });
+}
+
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (payload: ChangePasswordPayload) => apiFetch<void>('/auth/password', {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+  });
+}
+
+export function useLoginSessions() {
+  return useQuery({
+    queryKey: queryKeys.sessions,
+    queryFn: () => apiFetch<LoginSession[]>('/auth/sessions'),
+  });
+}
+
+export function useRevokeOtherSessions() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch<void>('/auth/sessions/others', { method: 'DELETE' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.sessions }),
   });
 }
 

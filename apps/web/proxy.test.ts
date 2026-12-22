@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME } from '@admin-lab/shared';
-import { proxy } from './proxy';
+import { proxy, config } from './proxy';
 
 describe('后台路由守卫', () => {
+  it('个人中心在守卫范围内，未登录跳转登录页', () => {
+    expect(config.matcher).toContain('/profile/:path*');
+    const response = proxy(new NextRequest('http://localhost:3000/profile'));
+    expect(response.headers.get('location')).toBe('http://localhost:3000/login');
+  });
   it('没有任何鉴权 Cookie 时跳转登录页', () => {
     const response = proxy(new NextRequest('http://localhost:3000/users'));
     expect(response.headers.get('location')).toBe('http://localhost:3000/login');

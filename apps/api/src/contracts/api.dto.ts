@@ -32,6 +32,20 @@ export class CurrentUserDto extends PublicUserDto {
   permissions: Permission[];
 }
 
+export class LoginSessionDto {
+  @ApiProperty({ type: String })
+  id: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  createdAt: Date;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  expiresAt: Date;
+
+  @ApiProperty({ type: Boolean })
+  current: boolean;
+}
+
 export class LoginResultDto {
   @ApiProperty({ type: () => CurrentUserDto })
   user: CurrentUserDto;
