@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1080" viewBox="0 0 1600 1080" font-family="'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+  <defs>
+    <linearGradient id="topbar2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="50%" stop-color="#0D9488"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <marker id="arrowBlue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#64748B"/>
+    </marker>
+    <marker id="arrowGreen" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrowRose" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#E11D48"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="1080" fill="#F8FAFC"/>
+  <rect width="1600" height="8" fill="url(#topbar2)"/>
+
+  <rect x="80" y="44" width="214" height="30" rx="15" fill="#DBEAFE"/>
+  <text x="187" y="65" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">VERIFICATION LOOP · 9 STEPS</text>
+  <text x="80" y="123" font-size="42" font-weight="800" fill="#0F172A">AI 验证回路：9 步闭环如何运转</text>
+  <text x="80" y="162" font-size="19" fill="#475569">规则在根目录 AGENTS.md；scripts/verify.mjs 只执行确定性检查，不调用 AI、不自动修复、不消耗模型 token</text>
+
+  <!-- Column headers -->
+  <rect x="80" y="205" width="430" height="40" rx="12" fill="#DBEAFE"/>
+  <text x="295" y="232" text-anchor="middle" font-size="17" font-weight="800" fill="#1D4ED8">改前 · 定义正确的事</text>
+
+  <rect x="565" y="205" width="460" height="40" rx="12" fill="#CCFBF1"/>
+  <text x="795" y="232" text-anchor="middle" font-size="17" font-weight="800" fill="#0F766E">实现 · 用检查验证</text>
+
+  <rect x="1080" y="205" width="440" height="40" rx="12" fill="#EDE9FE"/>
+  <text x="1300" y="232" text-anchor="middle" font-size="17" font-weight="800" fill="#6D28D9">通过后 · 审查与交付</text>
+
+  <!-- Step 1 -->
+  <rect x="80" y="265" width="430" height="170" rx="18" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+  <circle cx="116" cy="301" r="18" fill="#2563EB"/>
+  <text x="116" y="307" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF">1</text>
+  <text x="146" y="308" font-size="21" font-weight="800" fill="#0F172A">明确验收标准</text>
+  <text x="108" y="348" font-size="16" fill="#334155">目标行为是什么？</text>
+  <text x="108" y="378" font-size="16" fill="#334155">有哪些边界与异常情况？</text>
+  <text x="108" y="408" font-size="16" fill="#334155">可能影响哪些已有功能？</text>
+
+  <line x1="295" y1="435" x2="295" y2="465" stroke="#64748B" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 2 -->
+  <rect x="80" y="475" width="430" height="210" rx="18" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+  <circle cx="116" cy="511" r="18" fill="#2563EB"/>
+  <text x="116" y="517" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF">2</text>
+  <text x="146" y="518" font-size="21" font-weight="800" fill="#0F172A">补未被覆盖的用例</text>
+  <text x="108" y="558" font-size="15.5" fill="#334155">接口契约 / 业务规则 / 权限 → Jest</text>
+  <text x="108" y="588" font-size="15.5" fill="#334155">纯函数 / 表单 / 组件 → Vitest</text>
+  <text x="108" y="618" font-size="15.5" fill="#334155">完整用户流程 → Playwright E2E</text>
+  <text x="108" y="654" font-size="14" fill="#64748B">不把“现有测试通过”当作新需求已验证</text>
+
+  <!-- Note under step2 -->
+  <rect x="80" y="710" width="430" height="104" rx="16" fill="#FFF7ED" stroke="#FED7AA" stroke-width="1.5"/>
+  <text x="104" y="742" font-size="15" font-weight="800" fill="#C2410C">检查自身的保护</text>
+  <text x="104" y="770" font-size="14" fill="#7C2D12">禁止删减断言、skip / only / fixme，禁止用 sleep</text>
+  <text x="104" y="794" font-size="14" fill="#7C2D12">或放大超时掩盖竞态；改规则 / 测试需单独说明</text>
+
+  <!-- Step 3 -->
+  <rect x="565" y="265" width="460" height="140" rx="18" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.5"/>
+  <circle cx="601" cy="301" r="18" fill="#0D9488"/>
+  <text x="601" y="307" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF">3</text>
+  <text x="631" y="308" font-size="21" font-weight="800" fill="#0F172A">实现功能与契约同步</text>
+  <text x="593" y="348" font-size="16" fill="#334155">最小改动完成需求；接口变更后运行</text>
+  <text x="593" y="378" font-size="16" fill="#334155">pnpm openapi:generate，保留生成物差异</text>
+
+  <line x1="795" y1="405" x2="795" y2="432" stroke="#64748B" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 4 -->
+  <rect x="565" y="442" width="460" height="238" rx="18" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.5"/>
+  <circle cx="601" cy="478" r="18" fill="#0D9488"/>
+  <text x="601" y="484" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF">4</text>
+  <text x="631" y="485" font-size="21" font-weight="800" fill="#0F172A">执行 pnpm verify</text>
+  <text x="593" y="516" font-size="14" fill="#64748B">按 git 改动选检查，由便宜到贵、首个失败即停</text>
+
+  <rect x="593" y="534" width="128" height="30" rx="8" fill="#EFF6FF"/>
+  <text x="657" y="554" text-anchor="middle" font-size="13" font-weight="700" fill="#1D4ED8">contract</text>
+  <rect x="731" y="534" width="88" height="30" rx="8" fill="#EFF6FF"/>
+  <text x="775" y="554" text-anchor="middle" font-size="13" font-weight="700" fill="#1D4ED8">lint</text>
+  <rect x="829" y="534" width="106" height="30" rx="8" fill="#EFF6FF"/>
+  <text x="882" y="554" text-anchor="middle" font-size="13" font-weight="700" fill="#1D4ED8">lint:e2e</text>
+  <rect x="945" y="534" width="64" height="30" rx="8" fill="#EFF6FF"/>
+  <text x="977" y="554" text-anchor="middle" font-size="13" font-weight="700" fill="#1D4ED8">→</text>
+
+  <rect x="593" y="578" width="128" height="30" rx="8" fill="#F0FDFA"/>
+  <text x="657" y="598" text-anchor="middle" font-size="13" font-weight="700" fill="#0F766E">test:web</text>
+  <rect x="731" y="578" width="128" height="30" rx="8" fill="#F0FDFA"/>
+  <text x="795" y="598" text-anchor="middle" font-size="13" font-weight="700" fill="#0F766E">test:api</text>
+  <rect x="869" y="578" width="128" height="30" rx="8" fill="#F0FDFA"/>
+  <text x="933" y="598" text-anchor="middle" font-size="13" font-weight="700" fill="#0F766E">e2e</text>
+
+  <text x="593" y="644" font-size="14" fill="#334155">失败：输出末尾 80 行 + 证据位置，后置检查不再执行</text>
+  <text x="593" y="668" font-size="14" fill="#334155">NODE_ENV 在子进程中被移除，避免污染构建与测试</text>
+
+  <!-- Step 5 -->
+  <rect x="565" y="720" width="460" height="150" rx="18" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.5"/>
+  <circle cx="601" cy="756" r="18" fill="#E11D48"/>
+  <text x="601" y="762" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF">5</text>
+  <text x="631" y="763" font-size="21" font-weight="800" fill="#9F1239">读证据 → 根因 → 修复</text>
+  <text x="593" y="800" font-size="15" fill="#881337">先看失败输出；Playwright 看 error-context.md、截图、trace</text>
+  <text x="593" y="828" font-size="15" fill="#881337">修复后回到 ④ 重跑，最多 3 轮</text>
+  <text x="593" y="854" font-size="14" fill="#BE123C">第 3 轮仍失败：停止并报告证据与待用户决定的问题</text>
+
+  <!-- Loop arrow from 5 to 4 -->
+  <path d="M 1025 795 C 1062 795 1062 645 1032 645" fill="none" stroke="#E11D48" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#arrowRose)"/>
+
+  <!-- Step 6 -->
+  <rect x="1080" y="265" width="440" height="130" rx="18" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.5"/>
+  <circle cx="1116" cy="301" r="18" fill="#7C3AED"/>
+  <text x="1116" y="307" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF">6</text>
+  <text x="1146" y="308" font-size="21" font-weight="800" fill="#0F172A">检查通过后做代码审查</text>
+  <text x="1108" y="345" font-size="15" fill="#334155">需求覆盖 · 正确性 · 安全权限 · 边界情况</text>
+  <text x="1108" y="372" font-size="15" fill="#334155">测试能否真正拦住错误；数据隔离与可复现性</text>
+
+  <line x1="1300" y1="400" x2="1300" y2="425" stroke="#64748B" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 7 -->
+  <rect x="1080" y="435" width="440" height="130" rx="18" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.5"/>
+  <circle cx="1116" cy="471" r="18" fill="#7C3AED"/>
+  <text x="1116" y="477" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF">7</text>
+  <text x="1146" y="478" font-size="21" font-weight="800" fill="#0F172A">核实并处理审查意见</text>
+  <text x="1108" y="515" font-size="15" fill="#334155">确认缺陷才修复，不盲改、不做无关重构</text>
+  <text x="1108" y="542" font-size="15" fill="#334155">不采纳或需决策的意见要说明依据与影响</text>
+
+  <line x1="1300" y1="570" x2="1300" y2="595" stroke="#64748B" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 8 -->
+  <rect x="1080" y="605" width="440" height="130" rx="18" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.5"/>
+  <circle cx="1116" cy="641" r="18" fill="#7C3AED"/>
+  <text x="1116" y="647" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF">8</text>
+  <text x="1146" y="648" font-size="21" font-weight="800" fill="#0F172A">修改后重新 pnpm verify</text>
+  <text x="1108" y="685" font-size="15" fill="#334155">只要改了代码、测试或配置，就重新回归</text>
+  <text x="1108" y="712" font-size="15" fill="#334155">不能用审查前的通过结果证明修改后的版本</text>
+
+  <line x1="1300" y1="740" x2="1300" y2="765" stroke="#64748B" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 9 -->
+  <rect x="1080" y="775" width="440" height="160" rx="18" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.5"/>
+  <circle cx="1116" cy="811" r="18" fill="#7C3AED"/>
+  <text x="1116" y="817" text-anchor="middle" font-size="16" font-weight="800" fill="#FFFFFF">9</text>
+  <text x="1146" y="818" font-size="21" font-weight="800" fill="#0F172A">交付最终报告</text>
+  <text x="1108" y="855" font-size="15" fill="#334155">实际执行的检查与新行为验证证据</text>
+  <text x="1108" y="882" font-size="15" fill="#334155">审查意见如何处理、哪些未执行 / 未覆盖</text>
+  <text x="1108" y="909" font-size="15" fill="#334155">UI 变更需实际使用界面，脚本未覆盖处另行验证</text>
+
+  <!-- Cross-column connectors -->
+  <path d="M 510 580 C 540 580 535 335 565 335" fill="none" stroke="#0D9488" stroke-width="2.5" marker-end="url(#arrowGreen)"/>
+  <path d="M 1025 450 C 1056 450 1050 330 1080 330" fill="none" stroke="#0D9488" stroke-width="2.5" marker-end="url(#arrowGreen)"/>
+  <rect x="1032" y="474" width="46" height="22" rx="11" fill="#CCFBF1"/>
+  <text x="1055" y="490" text-anchor="middle" font-size="12" font-weight="800" fill="#0F766E">通过</text>
+
+  <text x="80" y="992" font-size="15" font-weight="700" fill="#334155">确定性入口：pnpm verify [--all | --base=&lt;ref&gt; | --list]</text>
+  <text x="80" y="1022" font-size="14" fill="#64748B">--list 只打印计划；--all 全量回归；--base 指定比较基准。已提交且工作区干净时默认可能为空计划，需显式指定基准或 --all。</text>
+  <text x="80" y="1050" font-size="14" fill="#64748B">本方案使用 AGENTS.md + scripts/verify.mjs，不维护工具专属 Skill；不自动添加 CI、Git hook、提交或推送。</text>
+</svg>

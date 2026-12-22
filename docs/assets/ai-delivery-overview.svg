@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" font-family="'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+  <defs>
+    <linearGradient id="topbar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="50%" stop-color="#0D9488"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="resultbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#EFF6FF"/>
+      <stop offset="100%" stop-color="#F0FDFA"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#F8FAFC"/>
+  <rect width="1600" height="8" fill="url(#topbar)"/>
+
+  <rect x="80" y="48" width="266" height="30" rx="15" fill="#DBEAFE"/>
+  <text x="213" y="69" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">AI COLLABORATION · CASE STUDY</text>
+
+  <text x="80" y="130" font-size="46" font-weight="800" fill="#0F172A">Admin Lab：一次全栈需求的 AI 协作交付</text>
+  <text x="80" y="170" font-size="20" fill="#475569">从鉴权升级、OpenAPI 契约到个人中心，用统一验证回路完成实现、测试、审查与回归</text>
+
+  <rect x="1210" y="58" width="310" height="54" rx="27" fill="#0F172A"/>
+  <circle cx="1242" cy="85" r="7" fill="#34D399"/>
+  <text x="1260" y="91" font-size="17" font-weight="700" fill="#F8FAFC">2026-12 · main · 6/6 PASS</text>
+
+  <!-- Card 1 -->
+  <rect x="80" y="215" width="700" height="245" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="80" y="235" width="6" height="205" rx="3" fill="#2563EB"/>
+  <rect x="112" y="241" width="86" height="28" rx="14" fill="#DBEAFE"/>
+  <text x="155" y="261" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">路线 02</text>
+  <text x="112" y="312" font-size="27" font-weight="800" fill="#0F172A">登录鉴权升级</text>
+  <circle cx="122" cy="353" r="4" fill="#2563EB"/>
+  <text x="138" y="360" font-size="17" fill="#334155">Access JWT 15 分钟 + 随机 Refresh 7 天，双 HttpOnly Cookie</text>
+  <circle cx="122" cy="393" r="4" fill="#2563EB"/>
+  <text x="138" y="400" font-size="17" fill="#334155">会话表 + 令牌哈希，轮换、重放撤销与并发事务保护</text>
+  <circle cx="122" cy="433" r="4" fill="#2563EB"/>
+  <text x="138" y="440" font-size="17" fill="#334155">实时角色权限点、Origin 防护、登出与改密撤销会话</text>
+
+  <!-- Card 2 -->
+  <rect x="820" y="215" width="700" height="245" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="820" y="235" width="6" height="205" rx="3" fill="#0D9488"/>
+  <rect x="852" y="241" width="86" height="28" rx="14" fill="#CCFBF1"/>
+  <text x="895" y="261" text-anchor="middle" font-size="14" font-weight="700" fill="#0F766E">路线 03</text>
+  <text x="852" y="312" font-size="27" font-weight="800" fill="#0F172A">OpenAPI 契约自动化</text>
+  <circle cx="862" cy="353" r="4" fill="#0D9488"/>
+  <text x="878" y="360" font-size="17" fill="#334155">后端 DTO 与 Swagger 作为唯一接口契约源</text>
+  <circle cx="862" cy="393" r="4" fill="#0D9488"/>
+  <text x="878" y="400" font-size="17" fill="#334155">离线生成 openapi.json 与前端 TypeScript 类型</text>
+  <circle cx="862" cy="433" r="4" fill="#0D9488"/>
+  <text x="878" y="440" font-size="17" fill="#334155">openapi:check 只读比对，契约漂移纳入 pnpm verify</text>
+
+  <!-- Card 3 -->
+  <rect x="80" y="490" width="700" height="245" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="80" y="510" width="6" height="205" rx="3" fill="#7C3AED"/>
+  <rect x="112" y="516" width="94" height="28" rx="14" fill="#EDE9FE"/>
+  <text x="159" y="536" text-anchor="middle" font-size="14" font-weight="700" fill="#6D28D9">功能扩展</text>
+  <text x="112" y="587" font-size="27" font-weight="800" fill="#0F172A">个人中心 /profile</text>
+  <circle cx="122" cy="628" r="4" fill="#7C3AED"/>
+  <text x="138" y="635" font-size="17" fill="#334155">修改本人姓名、校验原密码后改密并重新登录</text>
+  <circle cx="122" cy="668" r="4" fill="#7C3AED"/>
+  <text x="138" y="675" font-size="17" fill="#334155">查看有效登录会话，二次确认后退出其他会话</text>
+  <circle cx="122" cy="708" r="4" fill="#7C3AED"/>
+  <text x="138" y="715" font-size="17" fill="#334155">单飞刷新、身份边界、改密串行化，避免并发串会话</text>
+
+  <!-- Card 4 -->
+  <rect x="820" y="490" width="700" height="245" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="820" y="510" width="6" height="205" rx="3" fill="#D97706"/>
+  <rect x="852" y="516" width="94" height="28" rx="14" fill="#FEF3C7"/>
+  <text x="899" y="536" text-anchor="middle" font-size="14" font-weight="700" fill="#B45309">工程能力</text>
+  <text x="852" y="587" font-size="27" font-weight="800" fill="#0F172A">统一验证回路</text>
+  <circle cx="862" cy="628" r="4" fill="#D97706"/>
+  <text x="878" y="635" font-size="17" fill="#334155">AGENTS.md 定义 9 步闭环，不绑定特定 AI 工具</text>
+  <circle cx="862" cy="668" r="4" fill="#D97706"/>
+  <text x="878" y="675" font-size="17" fill="#334155">pnpm verify 按改动范围选检查，由便宜到贵、失败即停</text>
+  <circle cx="862" cy="708" r="4" fill="#D97706"/>
+  <text x="878" y="715" font-size="17" fill="#334155">失败读证据定位根因，审查后必须重新回归</text>
+
+  <!-- Result panel -->
+  <rect x="80" y="765" width="1440" height="165" rx="20" fill="url(#resultbg)" stroke="#BFDBFE" stroke-width="1.5"/>
+  <text x="112" y="800" font-size="15" font-weight="700" fill="#1D4ED8">代码最后一次修改后的完整回归 · pnpm verify --all 全部通过</text>
+
+  <text x="112" y="858" font-size="36" font-weight="800" fill="#0F172A">110</text>
+  <text x="112" y="888" font-size="15" fill="#475569">后端 Jest + Supertest</text>
+
+  <line x1="386" y1="822" x2="386" y2="900" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="416" y="858" font-size="36" font-weight="800" fill="#0F172A">48</text>
+  <text x="416" y="888" font-size="15" fill="#475569">前端 Vitest + Testing Library</text>
+
+  <line x1="740" y1="822" x2="740" y2="900" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="770" y="858" font-size="36" font-weight="800" fill="#0F172A">8</text>
+  <text x="770" y="888" font-size="15" fill="#475569">Playwright 浏览器 E2E</text>
+
+  <line x1="1028" y1="822" x2="1028" y2="900" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1058" y="858" font-size="36" font-weight="800" fill="#0F766E">6 / 6</text>
+  <text x="1058" y="888" font-size="15" fill="#475569">验证闸门全部 PASS</text>
+
+  <line x1="1250" y1="822" x2="1250" y2="900" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1280" y="858" font-size="36" font-weight="800" fill="#0F172A">0</text>
+  <text x="1280" y="888" font-size="15" fill="#475569">工具专属 Skill / 入口依赖</text>
+
+  <text x="80" y="966" font-size="14" fill="#94A3B8">证据来源：仓库代码、Git 提交记录与 pnpm verify --all 实际运行结果 · 配套文档 docs/ai-development-summary.md</text>
+</svg>

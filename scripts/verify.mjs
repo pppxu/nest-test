@@ -26,7 +26,7 @@ const ORDER = Object.keys(CHECKS);
 
 // 改动路径 → 需要的检查；未命中任何规则的路径按「全部」处理
 const RULES = [
-  [/\.md$|^\.gitignore$/, []],
+  [/\.md$|^docs\/.+\.svg$|^\.gitignore$/, []],
   [/^packages\/shared\//, ['contract', 'lint', 'test:web', 'test:api', 'e2e']],
   [/^apps\/api\//, ['contract', 'lint', 'test:api', 'e2e']],
   [/^apps\/web\//, ['contract', 'lint', 'test:web', 'e2e']],

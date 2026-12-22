@@ -2,6 +2,8 @@
 
 用于学习全栈开发的后台管理项目。前端 React + Next.js（App Router），后端 NestJS，pnpm workspace 管理。
 
+> 想了解 AI 如何协作完成需求、测试、审查与回归？见 [开发复盘：AI 协作与验证闭环](docs/ai-development-summary.md)（含流程图与步骤图）。
+
 ## 功能
 
 - Access / Refresh 登录（HttpOnly Cookie）：15 分钟 access token + 7 天绝对有效期的会话，refresh token 轮换与重放撤销；`proxy.ts` 做 Cookie 存在性检查，最终由 API 校验会话

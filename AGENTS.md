@@ -27,7 +27,7 @@
 | `apps/api/` | OpenAPI 契约检查、类型检查、Jest、Playwright |
 | `apps/web/` | OpenAPI 契约检查、类型检查、Vitest、Playwright |
 | `e2e/`、`playwright.config.ts`、根 `tsconfig.json` | OpenAPI 契约检查、E2E 类型检查、Playwright |
-| 仅 Markdown、`.gitignore` | 无自动测试；仍需核对文档与实际实现 |
+| 仅 Markdown、`docs/` 下 SVG 图示、`.gitignore` | 无自动测试；仍需核对文档与实际实现 |
 | 其他代码或根配置（含 `scripts/verify.mjs`） | 全部检查 |
 
 确定性命令入口为 `scripts/verify.mjs`，它只执行检查和返回退出码，不会调用 AI 或自行修复。以上回路由当前 AI 会话执行。

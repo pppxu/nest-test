@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1080" viewBox="0 0 1600 1080" font-family="'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+  <defs>
+    <linearGradient id="topbar3" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="50%" stop-color="#0D9488"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="costbar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#93C5FD"/>
+      <stop offset="100%" stop-color="#F9A8D4"/>
+    </linearGradient>
+    <marker id="arrowSmall" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#64748B"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="1080" fill="#F8FAFC"/>
+  <rect width="1600" height="8" fill="url(#topbar3)"/>
+
+  <rect x="80" y="44" width="224" height="30" rx="15" fill="#DBEAFE"/>
+  <text x="192" y="65" text-anchor="middle" font-size="14" font-weight="700" fill="#1D4ED8">PNPM VERIFY · SIX GATES</text>
+  <text x="80" y="123" font-size="42" font-weight="800" fill="#0F172A">pnpm verify：按改动选择的六道检查闸门</text>
+  <text x="80" y="162" font-size="19" fill="#475569">由便宜到贵排列，首个失败即停；脚本只做确定性检查并返回退出码，不调用 AI、不会自动修复</text>
+
+  <!-- Cost axis -->
+  <text x="80" y="210" font-size="14" font-weight="700" fill="#1D4ED8">便宜 · 快 · 反馈直接</text>
+  <rect x="300" y="199" width="1000" height="8" rx="4" fill="url(#costbar)"/>
+  <text x="1520" y="210" text-anchor="end" font-size="14" font-weight="700" fill="#BE185D">昂贵 · 慢 · 接近真实用户</text>
+
+  <!-- Gate 1 -->
+  <rect x="80" y="232" width="220" height="270" rx="16" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+  <rect x="80" y="232" width="220" height="8" rx="4" fill="#2563EB"/>
+  <text x="100" y="274" font-size="13" font-weight="800" fill="#2563EB">01 · 契约</text>
+  <text x="100" y="306" font-size="21" font-weight="800" fill="#0F172A">OpenAPI 契约</text>
+  <rect x="100" y="322" width="180" height="32" rx="8" fill="#0F172A"/>
+  <text x="190" y="343" text-anchor="middle" font-size="12.5" font-weight="700" fill="#E2E8F0" font-family="Menlo, Consolas, monospace">pnpm openapi:check</text>
+  <text x="100" y="384" font-size="14" fill="#334155">离线重建并比对</text>
+  <text x="100" y="410" font-size="14" fill="#334155">openapi.json 与</text>
+  <text x="100" y="436" font-size="14" fill="#334155">前端生成类型</text>
+  <rect x="100" y="462" width="118" height="24" rx="12" fill="#DBEAFE"/>
+  <text x="159" y="479" text-anchor="middle" font-size="12" font-weight="700" fill="#1D4ED8">只读 · 漂移即失败</text>
+
+  <line x1="303" y1="367" x2="321" y2="367" stroke="#64748B" stroke-width="2" marker-end="url(#arrowSmall)"/>
+
+  <!-- Gate 2 -->
+  <rect x="324" y="232" width="220" height="270" rx="16" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.5"/>
+  <rect x="324" y="232" width="220" height="8" rx="4" fill="#0D9488"/>
+  <text x="344" y="274" font-size="13" font-weight="800" fill="#0D9488">02 · 类型</text>
+  <text x="344" y="306" font-size="21" font-weight="800" fill="#0F172A">全仓类型检查</text>
+  <rect x="344" y="322" width="180" height="32" rx="8" fill="#0F172A"/>
+  <text x="434" y="343" text-anchor="middle" font-size="12.5" font-weight="700" fill="#E2E8F0" font-family="Menlo, Consolas, monospace">pnpm lint</text>
+  <text x="344" y="384" font-size="14" fill="#334155">shared 构建后</text>
+  <text x="344" y="410" font-size="14" fill="#334155">全部子包执行</text>
+  <text x="344" y="436" font-size="14" fill="#334155">tsc --noEmit</text>
+  <rect x="344" y="462" width="88" height="24" rx="12" fill="#CCFBF1"/>
+  <text x="388" y="479" text-anchor="middle" font-size="12" font-weight="700" fill="#0F766E">静态类型</text>
+
+  <line x1="547" y1="367" x2="565" y2="367" stroke="#64748B" stroke-width="2" marker-end="url(#arrowSmall)"/>
+
+  <!-- Gate 3 -->
+  <rect x="568" y="232" width="220" height="270" rx="16" fill="#FFFFFF" stroke="#BAE6FD" stroke-width="1.5"/>
+  <rect x="568" y="232" width="220" height="8" rx="4" fill="#0284C7"/>
+  <text x="588" y="274" font-size="13" font-weight="800" fill="#0284C7">03 · E2E 类型</text>
+  <text x="588" y="306" font-size="21" font-weight="800" fill="#0F172A">E2E 用例类型</text>
+  <rect x="588" y="322" width="180" height="32" rx="8" fill="#0F172A"/>
+  <text x="678" y="343" text-anchor="middle" font-size="11.5" font-weight="700" fill="#E2E8F0" font-family="Menlo, Consolas, monospace">tsc -p tsconfig.json</text>
+  <text x="588" y="384" font-size="14" fill="#334155">检查 e2e/ 用例与</text>
+  <text x="588" y="410" font-size="14" fill="#334155">Playwright 配置</text>
+  <text x="588" y="436" font-size="14" fill="#334155">能否通过类型检查</text>
+  <rect x="588" y="462" width="88" height="24" rx="12" fill="#E0F2FE"/>
+  <text x="632" y="479" text-anchor="middle" font-size="12" font-weight="700" fill="#0369A1">lint:e2e</text>
+
+  <line x1="791" y1="367" x2="809" y2="367" stroke="#64748B" stroke-width="2" marker-end="url(#arrowSmall)"/>
+
+  <!-- Gate 4 -->
+  <rect x="812" y="232" width="220" height="270" rx="16" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.5"/>
+  <rect x="812" y="232" width="220" height="8" rx="4" fill="#7C3AED"/>
+  <text x="832" y="274" font-size="13" font-weight="800" fill="#7C3AED">04 · 前端</text>
+  <text x="832" y="306" font-size="21" font-weight="800" fill="#0F172A">组件与逻辑测试</text>
+  <rect x="832" y="322" width="180" height="32" rx="8" fill="#0F172A"/>
+  <text x="922" y="343" text-anchor="middle" font-size="11.5" font-weight="700" fill="#E2E8F0" font-family="Menlo, Consolas, monospace">pnpm --filter web test</text>
+  <text x="832" y="384" font-size="14" fill="#334155">Vitest + jsdom</text>
+  <text x="832" y="410" font-size="14" fill="#334155">Testing Library</text>
+  <text x="832" y="436" font-size="14" fill="#334155">48 条用例</text>
+  <rect x="832" y="462" width="118" height="24" rx="12" fill="#EDE9FE"/>
+  <text x="891" y="479" text-anchor="middle" font-size="12" font-weight="700" fill="#6D28D9">表单 · 并发 · 组件</text>
+
+  <line x1="1035" y1="367" x2="1053" y2="367" stroke="#64748B" stroke-width="2" marker-end="url(#arrowSmall)"/>
+
+  <!-- Gate 5 -->
+  <rect x="1056" y="232" width="220" height="270" rx="16" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.5"/>
+  <rect x="1056" y="232" width="220" height="8" rx="4" fill="#D97706"/>
+  <text x="1076" y="274" font-size="13" font-weight="800" fill="#B45309">05 · 后端</text>
+  <text x="1076" y="306" font-size="21" font-weight="800" fill="#0F172A">接口与规则测试</text>
+  <rect x="1076" y="322" width="180" height="32" rx="8" fill="#0F172A"/>
+  <text x="1166" y="343" text-anchor="middle" font-size="11.5" font-weight="700" fill="#E2E8F0" font-family="Menlo, Consolas, monospace">pnpm --filter api test</text>
+  <text x="1076" y="384" font-size="14" fill="#334155">Jest + Supertest</text>
+  <text x="1076" y="410" font-size="14" fill="#334155">独立 dev.test.db</text>
+  <text x="1076" y="436" font-size="14" fill="#334155">110 条用例</text>
+  <rect x="1076" y="462" width="118" height="24" rx="12" fill="#FEF3C7"/>
+  <text x="1135" y="479" text-anchor="middle" font-size="12" font-weight="700" fill="#B45309">权限 · 会话 · 属性</text>
+
+  <line x1="1279" y1="367" x2="1297" y2="367" stroke="#64748B" stroke-width="2" marker-end="url(#arrowSmall)"/>
+
+  <!-- Gate 6 -->
+  <rect x="1300" y="232" width="220" height="270" rx="16" fill="#FFFFFF" stroke="#FECDD3" stroke-width="1.5"/>
+  <rect x="1300" y="232" width="220" height="8" rx="4" fill="#E11D48"/>
+  <text x="1320" y="274" font-size="13" font-weight="800" fill="#BE123C">06 · 浏览器</text>
+  <text x="1320" y="306" font-size="21" font-weight="800" fill="#0F172A">真实用户链路</text>
+  <rect x="1320" y="322" width="180" height="32" rx="8" fill="#0F172A"/>
+  <text x="1410" y="343" text-anchor="middle" font-size="12.5" font-weight="700" fill="#E2E8F0" font-family="Menlo, Consolas, monospace">pnpm e2e</text>
+  <text x="1320" y="384" font-size="14" fill="#334155">Chromium → Next 3100</text>
+  <text x="1320" y="410" font-size="14" fill="#334155">→ API 3101</text>
+  <text x="1320" y="436" font-size="14" fill="#334155">独立 dev.e2e.db · 8 条</text>
+  <rect x="1320" y="462" width="112" height="24" rx="12" fill="#FFE4E6"/>
+  <text x="1376" y="479" text-anchor="middle" font-size="12" font-weight="700" fill="#BE123C">真实浏览器全链路</text>
+
+  <!-- Failure bar -->
+  <rect x="80" y="526" width="1440" height="54" rx="14" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.5"/>
+  <circle cx="110" cy="553" r="8" fill="#E11D48"/>
+  <text x="130" y="559" font-size="15.5" font-weight="700" fill="#9F1239">任一检查失败：立即停止后续检查，打印输出末尾 80 行与证据位置；E2E 失败提示 test-results/ 下的 error-context.md、截图和 trace.zip</text>
+
+  <!-- Left panel -->
+  <rect x="80" y="606" width="720" height="402" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="108" y="648" font-size="21" font-weight="800" fill="#0F172A">改动路径 → 默认检查</text>
+  <text x="108" y="675" font-size="13.5" fill="#64748B">规则在 scripts/verify.mjs 的 RULES 中；未命中任何规则的路径按“全部检查”处理</text>
+
+  <text x="108" y="718" font-size="13.5" font-weight="700" fill="#64748B">改动路径</text>
+  <text x="404" y="718" font-size="13.5" font-weight="700" fill="#64748B">默认检查</text>
+  <line x1="108" y1="731" x2="772" y2="731" stroke="#E2E8F0" stroke-width="1"/>
+
+  <text x="108" y="761" font-size="13.5" font-weight="700" fill="#1D4ED8" font-family="Menlo, Consolas, monospace">packages/shared/</text>
+  <text x="404" y="761" font-size="14" fill="#334155">契约 · 类型 · Vitest · Jest · E2E</text>
+
+  <text x="108" y="798" font-size="13.5" font-weight="700" fill="#0F766E" font-family="Menlo, Consolas, monospace">apps/api/</text>
+  <text x="404" y="798" font-size="14" fill="#334155">契约 · 类型 · Jest · E2E</text>
+
+  <text x="108" y="835" font-size="13.5" font-weight="700" fill="#6D28D9" font-family="Menlo, Consolas, monospace">apps/web/</text>
+  <text x="404" y="835" font-size="14" fill="#334155">契约 · 类型 · Vitest · E2E</text>
+
+  <text x="108" y="872" font-size="13.5" font-weight="700" fill="#B45309" font-family="Menlo, Consolas, monospace">e2e/ · playwright · tsconfig</text>
+  <text x="404" y="872" font-size="14" fill="#334155">契约 · E2E 类型 · E2E</text>
+
+  <text x="108" y="909" font-size="12.5" font-weight="700" fill="#475569" font-family="Menlo, Consolas, monospace">*.md · docs/**/*.svg · .gitignore</text>
+  <text x="404" y="909" font-size="14" fill="#334155">无自动检查；仍需核对文档与实现</text>
+
+  <text x="108" y="946" font-size="13.5" font-weight="700" fill="#BE123C" font-family="Menlo, Consolas, monospace">其他（含 verify 脚本）</text>
+  <text x="404" y="946" font-size="14" fill="#334155">全部检查</text>
+
+  <text x="108" y="982" font-size="13" fill="#94A3B8">修改测试 / 配置 / 验证规则 / 脚本时，脚本只打印“注意”，不是硬性拦截；最终报告需单独说明。</text>
+
+  <!-- Right panel -->
+  <rect x="840" y="606" width="680" height="402" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="868" y="648" font-size="21" font-weight="800" fill="#0F172A">隔离、副作用与边界</text>
+  <text x="868" y="675" font-size="13.5" fill="#64748B">这些约束保证测试可重复、不破坏开发数据与用户服务</text>
+
+  <circle cx="880" cy="710" r="4.5" fill="#2563EB"/>
+  <text x="896" y="716" font-size="14.5" font-weight="700" fill="#0F172A">数据库隔离</text>
+  <text x="896" y="741" font-size="14" fill="#475569">Jest 用 apps/api/dev.test.db；E2E 用 apps/api/dev.e2e.db；绝不碰开发库 dev.db</text>
+
+  <circle cx="880" cy="774" r="4.5" fill="#0D9488"/>
+  <text x="896" y="780" font-size="14.5" font-weight="700" fill="#0F172A">端口与构建隔离</text>
+  <text x="896" y="805" font-size="14" fill="#475569">Playwright 使用 3100/3101，不与本地 dev 的 3000/3001 冲突；contract / e2e 的</text>
+  <text x="896" y="829" font-size="14" fill="#475569">nest build 会清空 apps/api/dist，可能打断 dev:api，执行前告知并提示重启</text>
+
+  <circle cx="880" cy="862" r="4.5" fill="#7C3AED"/>
+  <text x="896" y="868" font-size="14.5" font-weight="700" fill="#0F172A">环境变量与 NODE_ENV</text>
+  <text x="896" y="893" font-size="14" fill="#475569">子进程移除继承的 NODE_ENV，交给 Next / Jest / Vitest 管理；业务环境用</text>
+  <text x="896" y="917" font-size="14" fill="#475569">APP_ENV / NEXT_PUBLIC_APP_ENV，不手写死 NODE_ENV</text>
+
+  <circle cx="880" cy="950" r="4.5" fill="#D97706"/>
+  <text x="896" y="956" font-size="14.5" font-weight="700" fill="#0F172A">检查自身的改动</text>
+  <text x="896" y="981" font-size="14" fill="#475569">修改测试、配置、规则或 verify 脚本时，只打印提醒，必须在最终报告单独说明</text>
+
+  <text x="80" y="1046" font-size="14" fill="#94A3B8">完整用法：pnpm verify · pnpm verify --all · pnpm verify --base=&lt;ref&gt; · pnpm verify --list（仅打印计划，不代表通过）</text>
+</svg>
