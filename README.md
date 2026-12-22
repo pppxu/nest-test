@@ -71,6 +71,7 @@ pnpm dev:api
 | `pnpm build` | 构建所有应用 |
 | `pnpm lint` | 全部子包 TypeScript 检查 |
 | `pnpm test` | 运行全部测试（后端 e2e + 前端 Vitest） |
+| `pnpm verify` | 工具无关的验证入口，按 git 改动范围依次执行类型检查 → Vitest → Jest → Playwright，首个失败即停；`--list` 只看计划，`--all` 跑全部，`--base=<ref>` 与指定提交对比 |
 | `pnpm --filter api test` | 仅后端 e2e（自动重建独立测试库 `dev.test.db`，不动 `dev.db`） |
 | `pnpm --filter web test` | 仅前端 Vitest |
 | `pnpm e2e` | Playwright 端到端测试（无头 Chromium，自动构建 + 重建 `dev.e2e.db` + 拉起 3100/3101） |
@@ -162,6 +163,25 @@ pnpm dev:api
   - 失败时会自动留截图/`trace.zip` 到 `test-results/`；回放：`pnpm exec playwright show-trace test-results/<目录>/trace.zip`。想看每次用例的 trace 可临时把 `playwright.config.ts` 的 `trace` 改为 `'on'`。
   - 稳定度自检：`pnpm exec playwright test --repeat-each=3`（需先跑过一次 `pnpm e2e` 准备好产物与库）。
   - 常见问题：① `next build` 报 `non-standard NODE_ENV` → shell / IDE 进程里残留了 `NODE_ENV=development`。`~/.zshenv`（所有 zsh 都读，包括 IDE 任务运行器的 `zsh -l -c`）与 `~/.zshrc` 已加 `unset NODE_ENV` 兜底；已经开着的旧终端仍需手动 `unset NODE_ENV` 或新开，彻底干净可重启 IDE（IDE 进程自身的环境由启动时决定）；② 退出登录用例偶发 `net::ERR_ABORTED` → 客户端 `router.replace` 还没收尾就立刻 `page.goto` 的竞态，用例已等登录页渲染后再跳；③ 跑完 `pnpm e2e` 后开发用的 API 挂了 → e2e 的 `nest build` 清空了 `dist`，重启 `pnpm dev`（或 `dev:api`）即可。
+
+## AI 验证回路（跨工具）
+
+统一维护一套规则和命令，不绑定特定 AI 工具：
+
+- `AGENTS.md`：所有 AI 共用的验证规则。明确验收标准并补用例 → 改代码 → `pnpm verify` → 读失败证据 → 修复后重跑；最多三轮，仍失败或无法验证则报告给人。
+- `scripts/verify.mjs`：确定性检查脚本，`pnpm verify` 调用它。按 git 改动范围选择检查，失败时打印输出末尾 80 行和证据位置；子进程移除继承的 `NODE_ENV`。脚本自身不调用 AI、不自动修复，终端运行不消耗模型 token。
+- AI 工具：支持 `AGENTS.md` 时读取根规则；否则显式要求 AI「先读取根目录 AGENTS.md，按其中的验证回路完成修改并报告证据」。不维护工具专属入口，各工具的自动加载机制不同，不能保证所有 AI 都会自动读取或遵守。
+
+```bash
+pnpm verify --list             # 只看计划，不代表测试通过
+pnpm verify                   # 验证当前未提交改动（含暂存与未跟踪文件）
+pnpm verify --base=HEAD~1      # 验证最近一次提交及当前工作区改动
+pnpm verify --all             # 不依赖改动范围，执行全部检查
+```
+
+代码已提交而工作区干净时，默认命令可能没有检查可执行；需指定正确基准或使用 `--all`。新功能没有被既有用例覆盖时，即使全部通过也不能证明它正确。
+
+规则禁止靠放宽断言、跳过测试或增加等待/重试掩盖失败。修改测试、配置、验证脚本或 AI 规则时，脚本只打印提醒，不是硬性门禁；AI 必须单独解释原因。本方案不添加 CI 或 Git hook，也不保证 AI 一定遵守规则。
 
 ## 学习路线建议
 

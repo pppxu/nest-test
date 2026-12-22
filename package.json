@@ -10,6 +10,7 @@
     "build": "pnpm -r build",
     "lint": "pnpm --filter @admin-lab/shared build && pnpm -r lint",
     "test": "pnpm --filter @admin-lab/shared build && pnpm -r test",
+    "verify": "node scripts/verify.mjs",
     "e2e": "pnpm run e2e:prepare && playwright test",
     "e2e:prepare": "pnpm --filter @admin-lab/shared build && pnpm --filter api build && NEXT_PUBLIC_API_URL=http://localhost:3101 pnpm --filter web build && node e2e/prepare-db.mjs",
     "e2e:headed": "pnpm run e2e:prepare && playwright test --headed",
