@@ -1,6 +1,8 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
+import * as fc from 'fast-check';
+import { USER_ROLES, type PaginatedUsers, type UserRole } from '@admin-lab/shared';
 import { AppModule } from '../src/app.module';
 import { ApiExceptionFilter } from '../src/common/api-exception.filter';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -154,6 +156,118 @@ describe('Admin Lab API (e2e)', () => {
         .expect(200);
       expect(res.body.total).toBe(1);
       expect(res.body.items[0].username).toBe('admin');
+    });
+
+    describe('属性测试', () => {
+      const roles = fc.array(fc.constantFrom(...USER_ROLES), {
+        maxLength: 130,
+        size: 'max',
+      });
+      const page = fc.integer({ min: 1, max: 8 });
+      const pageSize = fc.integer({ min: 1, max: 100 });
+
+      afterEach(async () => {
+        await prisma.user.deleteMany({
+          where: { username: { startsWith: 'test_property_' } },
+        });
+      });
+
+      async function expectPropertyPage(
+        userRoles: UserRole[],
+        page: number,
+        pageSize: number,
+        role?: UserRole,
+      ) {
+        // fast-check 的每次生成与缩减都要使用独立数据，不能依赖上一次执行。
+        await prisma.user.deleteMany({
+          where: { username: { startsWith: 'test_property_' } },
+        });
+        const users = userRoles.map((role, index) => ({
+          username: `test_property_${index}`,
+          name: `属性测试用户 ${index}`,
+          role,
+          passwordHash: 'unused-property-test-hash',
+        }));
+        if (users.length) {
+          await prisma.user.createMany({ data: users });
+        }
+
+        const res = await request(app.getHttpServer())
+          .get('/users')
+          .query({
+            search: 'test_property_',
+            page,
+            pageSize,
+            ...(role ? { role } : {}),
+          })
+          .set('Cookie', adminCookie)
+          .expect(200);
+        const body = res.body as PaginatedUsers;
+        const matching = role ? users.filter((user) => user.role === role) : users;
+        const offset = (page - 1) * pageSize;
+        const expected = matching.slice(offset, offset + pageSize);
+
+        expect(body).toMatchObject({ page, pageSize, total: matching.length });
+        expect(body.items.length).toBeLessThanOrEqual(pageSize);
+        expect(
+          body.items.map((user) => ({ username: user.username, role: user.role })),
+        ).toEqual(
+          expected.map((user) => ({ username: user.username, role: user.role })),
+        );
+        for (const user of body.items) {
+          expect(user).not.toHaveProperty('passwordHash');
+        }
+      }
+
+      it('随机分页的数量、顺序和总数始终正确', async () => {
+        await fc.assert(
+          fc.asyncProperty(
+            roles, page, pageSize,
+            async (roles, page, pageSize) => {
+              await expectPropertyPage(roles, page, pageSize);
+            },
+          ),
+          {
+            numRuns: 100,
+            seed: jest.getSeed(),
+            examples: [
+              [[], 1, 1],
+              [['admin', 'editor', 'viewer'], 1, 1],
+              [['admin', 'editor', 'viewer', 'admin', 'editor', 'viewer'], 2, 2],
+              [['viewer', 'admin', 'editor', 'viewer', 'admin'], 3, 2],
+              [['admin', 'editor', 'viewer'], 4, 1],
+              [['admin'], 10000, 100],
+              [Array<UserRole>(101).fill('viewer'), 1, 100],
+              [Array<UserRole>(101).fill('viewer'), 2, 100],
+            ],
+          },
+        );
+      });
+
+      it('随机角色筛选与分页组合的结果和筛选总数始终正确', async () => {
+        await fc.assert(
+          fc.asyncProperty(
+            roles, page, pageSize, fc.constantFrom(...USER_ROLES),
+            async (roles, page, pageSize, role) => {
+              await expectPropertyPage(roles, page, pageSize, role);
+            },
+          ),
+          {
+            numRuns: 100,
+            seed: jest.getSeed(),
+            examples: [
+              [[], 1, 1, 'admin'],
+              [['editor', 'viewer'], 1, 100, 'admin'],
+              [['admin', 'editor', 'admin', 'viewer', 'editor'], 1, 100, 'editor'],
+              [['admin', 'editor', 'viewer', 'admin', 'editor', 'viewer'], 2, 1, 'admin'],
+              [['viewer', 'admin', 'viewer', 'editor', 'viewer'], 2, 2, 'viewer'],
+              [['viewer'], 10000, 100, 'viewer'],
+              [Array<UserRole>(101).fill('viewer').concat(['admin', 'editor']), 1, 100, 'viewer'],
+              [Array<UserRole>(101).fill('viewer').concat(['admin', 'editor']), 2, 100, 'viewer'],
+            ],
+          },
+        );
+      });
     });
 
     it('非法查询参数返回 400 VALIDATION_FAILED 并合并提示', async () => {

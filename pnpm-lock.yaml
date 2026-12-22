@@ -81,6 +81,9 @@ importers:
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
+      fast-check:
+        specifier: 3.23.2
+        version: 3.23.2
       jest:
         specifier: ^30.5.2
         version: 30.5.2(@types/node@24.19.4)

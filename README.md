@@ -143,9 +143,11 @@ pnpm dev:api
 
 ## 测试
 
-- 后端 `apps/api/test/app.e2e-spec.ts`（20 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计等）。
+- 后端 `apps/api/test/app.e2e-spec.ts`（22 条）：Jest + Supertest + `@nestjs/testing`，真起 Nest 应用测接口契约与业务规则（认证 Cookie、分页/搜索/筛选、PATCH、admin 保护、角色权限 403、统一错误体、统计等）。
   - `test/global-setup.js` 每次先用 Prisma 迁移 + seed 重建独立测试库 `apps/api/dev.test.db`；`test/setup-env.js` 在任何模块加载前把 `DATABASE_URL` 指向它，`@nestjs/config` 不会覆盖已存在的环境变量，因此不会碰 `dev.db`。
   - Nest 12 的包是 ESM，Node 24 下需 `NODE_OPTIONS=--experimental-vm-modules` 让 Jest 支持 `require(esm)`，已写进 `apps/api` 的 `test` 脚本。
+  - 分页与角色筛选属性测试：`fast-check` 每项执行 100 组输入（含固定边界案例），生成 0～130 个用户、合法页码与 `pageSize`（1～100）及角色组合；校验精确结果、顺序、筛选总数和密码哈希不泄露，覆盖空结果、尾页、超出末页与 100 条上限。每次生成/缩减前重置专用测试用户，种子账号不受影响。已纳入原有 Jest 与 `pnpm verify`，不需要单独的属性测试框架入口。
+  - 单独运行属性测试：`pnpm --filter api test --testNamePattern=属性测试 --showSeed`。失败时 fast-check 会输出 seed、path 和缩减后的反例；测试使用 `jest.getSeed()`，可用 `pnpm --filter api test --testNamePattern=属性测试 --seed=<失败日志中的seed> --showSeed` 重放相同输入序列。
 - 前端 `apps/web/**/*.test.{ts,tsx}`（12 条）：Vitest + jsdom + Testing Library。
   - `lib/api.test.ts`：`credentials: 'include'` / `cache: 'no-store'`、204 不解析、ApiError 带 code、校验数组消息拼接
   - `lib/queries.test.ts`：`usersQueryPath` 分页/搜索/角色参数拼接与编码
